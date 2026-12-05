@@ -60,14 +60,45 @@ def ago(ts):
     return f"{s // 86400}d ago"
 
 def save(url, name):
+    # Read the whole body first, then replace name. A dropped connection must
+    # not truncate the meme file the page is already serving, and the page
+    # must not fall back to hotlinking that URL.
+    if not url:
+        return None
+    tmp = name + ".tmp"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "kevin-linkpage/1.0"})
         with urllib.request.urlopen(req, timeout=60) as r:
-            open(name, "wb").write(r.read())
+            data = r.read()
+        if not data:
+            raise OSError(f"empty response for {url}")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, name)
         return name
     except Exception as e:
         print("save failed:", url, e)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
         return None
+
+def meme_ready(meme):
+    if not isinstance(meme, dict):
+        return False
+    if meme.get("type") == "gif" and meme.get("video") and os.path.exists(meme["video"]):
+        return True
+    if meme.get("type") == "photo" and meme.get("image") and os.path.exists(meme["image"]):
+        return True
+    return False
+
+def chosen_meme(downloaded, previous):
+    """Use a meme whose file is on disk. A failed download keeps the previous file."""
+    for candidate in (downloaded, previous):
+        if meme_ready(candidate):
+            return {k: v for k, v in candidate.items() if k != "remote_html"}
+    return None
 
 def counts():
     try:
@@ -137,8 +168,6 @@ def meme_html(meme):
         el = f'<video src="{html.escape(meme["video"])}"{poster_attr} loop muted playsinline preload="metadata"></video>'
     elif meme.get("type") == "photo" and meme.get("image") and os.path.exists(meme["image"]):
         el = f'<img src="{html.escape(meme["image"])}" alt="Latest meme" loading="lazy">'
-    elif meme.get("remote_html"):
-        el = meme["remote_html"]
     else:
         return ""
     return (f'<div class="meme"><div class="lh"><span class="dot"></span> LATEST PHOTO / MEME</div>'
@@ -252,6 +281,7 @@ def main():
         return publish_fallback(tpl, "no suitable post, keeping last good post")
     ts = p.get("created_timestamp") or 0
     meta = f"{p.get('likes', 0)} likes · {p.get('replies', 0)} replies · View on X"
+    previous = load_snapshot() or {}
     meme = None
     mp, mm = latest_meme(posts, p.get("id"))
     if mp and mm:
@@ -259,27 +289,30 @@ def main():
         cap = (mp.get("text") or "").strip()
         if mm["type"] == "gif":
             video = save(mm["url"], "meme.mp4")
-            poster = save(mm.get("thumbnail_url", ""), "meme.jpg") if mm.get("thumbnail_url") else None
-            meme = {
-                "page_url": page_url,
-                "type": "gif",
-                "caption": cap,
-                "video": video or "",
-                "poster": poster or "",
-            }
-            if not video:
-                meme["remote_html"] = f'<video src="{html.escape(mm["url"])}" loop muted playsinline preload="metadata"></video>'
+            if video:
+                poster = save(mm.get("thumbnail_url", ""), "meme.jpg") if mm.get("thumbnail_url") else None
+                meme = {
+                    "page_url": page_url,
+                    "type": "gif",
+                    "caption": cap,
+                    "video": video,
+                    "poster": poster or "",
+                }
+            else:
+                print("meme download failed; not hotlinking", mm.get("url"))
         else:
             image = save(mm["url"], "meme.jpg")
-            meme = {
-                "page_url": page_url,
-                "type": "photo",
-                "caption": cap,
-                "image": image or "",
-            }
-            if not image:
-                meme["remote_html"] = f'<img src="{html.escape(mm["url"])}" alt="Latest meme" loading="lazy">'
-    posts_n, fol_n, fing_n = resolve_counts(counts(), previous_counts(load_snapshot()))
+            if image:
+                meme = {
+                    "page_url": page_url,
+                    "type": "photo",
+                    "caption": cap,
+                    "image": image,
+                }
+            else:
+                print("meme download failed; not hotlinking", mm.get("url"))
+    meme = chosen_meme(meme, previous.get("meme"))
+    posts_n, fol_n, fing_n = resolve_counts(counts(), previous_counts(previous))
     data = {
         "id": p.get("id"),
         "text": p["text"],
@@ -291,13 +324,7 @@ def main():
         "following": fing_n,
         "meme": meme,
     }
-    # remote_html is only for this deploy; the persisted snapshot points at local files.
-    persisted = dict(data)
-    if meme and meme.get("remote_html") and not (meme.get("video") or meme.get("image")):
-        persisted["meme"] = None
-    elif meme:
-        persisted["meme"] = {k: v for k, v in meme.items() if k != "remote_html"}
-    save_snapshot(persisted)
+    save_snapshot(data)
     render(tpl, data)
     print("post:", p["url"], "| meme:", mp["url"] if mp else None)
     return 0
