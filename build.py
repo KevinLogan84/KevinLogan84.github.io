@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 URL = "https://api.fxtwitter.com/2/profile/Kevin_Logan/statuses?count=100"
 ME = "kevin_logan"
 SNAPSHOT = "snapshot/post.json"
-COUNT_FALLBACK = ("4,100+", "870+", "1,300+")
+UNKNOWN_COUNT = "—"
 
 def fetch():
     import time
@@ -77,7 +77,27 @@ def counts():
         return [f"{int(u[k]):,}" for k in ("tweets", "followers", "following")]
     except Exception as e:
         print("counts failed:", e)
-        return list(COUNT_FALLBACK)
+        return None
+
+def previous_counts(snapshot):
+    if not snapshot:
+        return None
+    vals = [snapshot.get(k) for k in ("posts", "followers", "following")]
+    if all(isinstance(v, str) and v.strip() for v in vals):
+        return vals
+    return None
+
+def resolve_counts(fetched, previous):
+    """Live profile counts, otherwise the counts already stored in the snapshot.
+
+    A failed profile request must not invent numbers. A hardcoded fallback
+    goes stale, and the next successful post save would persist it.
+    """
+    if fetched:
+        return list(fetched)
+    if previous:
+        return list(previous)
+    return [UNKNOWN_COUNT, UNKNOWN_COUNT, UNKNOWN_COUNT]
 
 def load_snapshot():
     try:
@@ -187,9 +207,9 @@ def render(tpl, data):
     ts = data.get("created_timestamp") or 0
     when = ago(ts) if ts else ""
     posts, followers, following = (data.get("posts"), data.get("followers"), data.get("following"))
-    out = (tpl.replace("{{POSTS}}", posts or COUNT_FALLBACK[0])
-              .replace("{{FOLLOWERS}}", followers or COUNT_FALLBACK[1])
-              .replace("{{FOLLOWING}}", following or COUNT_FALLBACK[2])
+    out = (tpl.replace("{{POSTS}}", posts or UNKNOWN_COUNT)
+              .replace("{{FOLLOWERS}}", followers or UNKNOWN_COUNT)
+              .replace("{{FOLLOWING}}", following or UNKNOWN_COUNT)
               .replace("{{TEXT}}", html.escape(data["text"]))
               .replace("{{URL}}", html.escape(data["url"]))
               .replace("{{WHEN}}", when)
@@ -213,9 +233,9 @@ def publish_fallback(tpl, reason):
         "url": "https://x.com/Kevin_Logan",
         "created_timestamp": 0,
         "meta": "View on X",
-        "posts": COUNT_FALLBACK[0],
-        "followers": COUNT_FALLBACK[1],
-        "following": COUNT_FALLBACK[2],
+        "posts": UNKNOWN_COUNT,
+        "followers": UNKNOWN_COUNT,
+        "following": UNKNOWN_COUNT,
         "meme": None,
     })
     print("wrote static fallback index.html")
@@ -259,7 +279,7 @@ def main():
             }
             if not image:
                 meme["remote_html"] = f'<img src="{html.escape(mm["url"])}" alt="Latest meme" loading="lazy">'
-    posts_n, fol_n, fing_n = counts()
+    posts_n, fol_n, fing_n = resolve_counts(counts(), previous_counts(load_snapshot()))
     data = {
         "id": p.get("id"),
         "text": p["text"],
