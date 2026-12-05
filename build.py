@@ -101,20 +101,32 @@ def chosen_meme(downloaded, previous):
     return None
 
 def counts():
-    try:
-        req = urllib.request.Request("https://api.fxtwitter.com/Kevin_Logan", headers={"User-Agent": "kevin-linkpage/1.0"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            u = json.load(r)["user"]
-        return [f"{int(u[k]):,}" for k in ("tweets", "followers", "following")]
-    except Exception as e:
-        print("counts failed:", e)
-        return None
+    # The profile endpoint intermittently returns 404. One miss used to keep
+    # whatever snapshot was cached, including the old 4,100+ fallback.
+    import time
+    last = None
+    for i in range(4):
+        for ua in ("kevin-linkpage/1.0", "Mozilla/5.0 (compatible; linkpage)"):
+            try:
+                req = urllib.request.Request(
+                    "https://api.fxtwitter.com/Kevin_Logan",
+                    headers={"User-Agent": ua},
+                )
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    u = json.load(r)["user"]
+                return [f"{int(u[k]):,}" for k in ("tweets", "followers", "following")]
+            except Exception as e:
+                last = e
+        if i < 3:
+            time.sleep(1 + i)
+    print("counts failed:", last)
+    return None
 
 def previous_counts(snapshot):
     if not snapshot:
         return None
     vals = [snapshot.get(k) for k in ("posts", "followers", "following")]
-    if all(isinstance(v, str) and v.strip() for v in vals):
+    if all(isinstance(v, str) and v.strip() and not v.endswith("+") for v in vals):
         return vals
     return None
 
