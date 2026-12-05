@@ -39,20 +39,9 @@ jobs:
           fi
       - name: Build page
         # build.py exits 0 when the X fetch fails and keeps the last good post.
+        # The failed-fetch proof lives in checks/failed_fetch_keeps_page.py so it
+        # cannot rewrite this index.html before Assemble site copies it.
         run: python3 build.py
-      - name: Failed fetch still builds
-        run: |
-          python3 - <<'PY'
-          import build
-          def boom():
-              raise OSError("simulated fetch failure")
-          build.fetch = boom
-          code = build.main()
-          html = open("index.html", encoding="utf-8").read()
-          if code != 0 or not html.strip() or "{{" in html:
-              raise SystemExit(f"failed fetch did not leave a page (exit {code})")
-          print("failed fetch still built index.html")
-          PY
       - name: Assemble site
         run: |
           test -s index.html
