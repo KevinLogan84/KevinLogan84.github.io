@@ -18,6 +18,13 @@ RETIRED = (
     (re.compile(r"x-follow-overlay", re.I), "X-Follow-Overlay"),
     (re.compile(r"brassy-monkey", re.I), "brassy-monkey"),
 )
+# The old path may host a redirect stub. Flag only links back to that path,
+# not the stub file or build.py copying it into the Pages artifact.
+STUB = Path("brassy-monkey") / "index.html"
+OLD_BRASSY_LINK = re.compile(
+    r"kevinrlogan\.com/brassy-monkey|['\"(]/brassy-monkey/?",
+    re.I,
+)
 SCAN_SUFFIXES = {".html", ".py", ".json", ".yml", ".yaml", ".md", ".txt"}
 
 
@@ -31,6 +38,17 @@ def pages(root: Path):
             yield path
 
 
+def retired_hit(root: Path, path: Path, line: str, pattern, name) -> bool:
+    if not pattern.search(line):
+        return False
+    if name != "brassy-monkey":
+        return True
+    rel = path.relative_to(root)
+    if rel == STUB or rel == Path("build.py"):
+        return bool(OLD_BRASSY_LINK.search(line))
+    return True
+
+
 def main():
     root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
     problems = []
@@ -38,7 +56,7 @@ def main():
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         for number, line in enumerate(lines, 1):
             for pattern, name in RETIRED:
-                if pattern.search(line):
+                if retired_hit(root, path, line, pattern, name):
                     rel = path.relative_to(root)
                     problems.append(f"no_retired_urls: retired {name} link in {rel}:{number}: {line.strip()}")
     if problems:
