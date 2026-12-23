@@ -1,29 +1,38 @@
 #!/usr/bin/env python3
 """Build index.html from template.html: Kevin's latest original post + latest meme.
 
-No API key needed. A failed X fetch must not fail the deploy: rebuild from
-snapshot/post.json (the last good post) or keep the committed index.html.
+fxtwitter is the normal source. The official X API is used only after the
+fxtwitter timeline fails. A failed fetch must not fail the deploy: rebuild
+from snapshot/post.json (the last good post) or keep the committed index.html.
 """
-import html, json, os, re, sys, urllib.request
+import html, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
 URL = "https://api.fxtwitter.com/2/profile/Kevin_Logan/statuses?count=100"
 ME = "kevin_logan"
 SNAPSHOT = "snapshot/post.json"
+TIMELINE_CACHE = "snapshot/timeline.json"
 UNKNOWN_COUNT = "—"
+X_API = "https://api.x.com"
+X_POST_LIMIT = 20
+# Kevin_Logan. Used only if the user lookup returns counts but no id.
+X_USER_ID = "1553888707"
 
 def fetch():
+    # Short retries: enough for a brief blip, not the old ~4 minute wait.
+    # The official API is the backup after these attempts fail.
     import time
     last = None
-    for i in range(6):
+    for i in range(3):
         for ua in ("kevin-linkpage/1.0", "Mozilla/5.0 (compatible; linkpage)"):
             try:
                 req = urllib.request.Request(URL, headers={"User-Agent": ua})
-                with urllib.request.urlopen(req, timeout=30) as r:
+                with urllib.request.urlopen(req, timeout=15) as r:
                     return json.load(r)["results"]
             except Exception as e:
                 last = e
-        time.sleep(10 * (i + 1))
+        if i < 2:
+            time.sleep(2 * (i + 1))
     raise last
 
 def mine(p):
@@ -354,12 +363,284 @@ def publish_fallback(tpl, reason):
     print("wrote static fallback index.html")
     return 0
 
-def main():
-    tpl = open("template.html", encoding="utf-8").read()
+def bearer_token():
+    return (os.environ.get("X_BEARER_TOKEN") or "").strip()
+
+def load_timeline_cache():
     try:
-        posts = fetch()
+        with open(TIMELINE_CACHE, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def save_timeline_cache(data):
+    os.makedirs(os.path.dirname(TIMELINE_CACHE), exist_ok=True)
+    tmp = TIMELINE_CACHE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, TIMELINE_CACHE)
+
+def post_id_number(value):
+    text = str(value or "")
+    return int(text) if text.isdigit() else 0
+
+def merge_posts(newer, older):
+    seen = set()
+    merged = []
+    for post in list(newer or []) + list(older or []):
+        pid = str((post or {}).get("id") or "")
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        merged.append(post)
+    merged.sort(key=lambda post: post_id_number(post.get("id")), reverse=True)
+    return merged
+
+def api_display_text(post):
+    """Match the text fxtwitter puts on the page: full note text, decoded, links expanded, media t.co removed."""
+    note = post.get("note_tweet") if isinstance(post.get("note_tweet"), dict) else {}
+    text = note.get("text") or post.get("text") or ""
+    text = html.unescape(text)
+    entities = note.get("entities") if isinstance(note.get("entities"), dict) else None
+    if not entities:
+        entities = post.get("entities") if isinstance(post.get("entities"), dict) else {}
+    for item in entities.get("urls") or []:
+        if not isinstance(item, dict):
+            continue
+        short = item.get("url") or ""
+        if not short:
+            continue
+        expanded = html.unescape(item.get("expanded_url") or item.get("unwound_url") or "")
+        display = item.get("display_url") or ""
+        media_link = bool(item.get("media_key")) or display.startswith("pic.") or "/photo/" in expanded or "/video/" in expanded
+        if media_link:
+            text = text.replace(short, "")
+        elif expanded:
+            text = text.replace(short, expanded)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    return text.strip()
+
+def api_media_item(media):
+    if not isinstance(media, dict):
+        return None
+    kind = media.get("type")
+    if kind == "photo" and media.get("url"):
+        return {
+            "type": "photo",
+            "url": media["url"],
+            "thumbnail_url": media.get("url"),
+            "width": media.get("width") or 0,
+            "height": media.get("height") or 0,
+        }
+    if kind == "animated_gif":
+        variants = []
+        for item in media.get("variants") or []:
+            if not isinstance(item, dict):
+                continue
+            url = item.get("url") or ""
+            content = item.get("content_type") or ""
+            if not url or "mpegurl" in content or url.endswith(".m3u8"):
+                continue
+            if content and content != "video/mp4":
+                continue
+            variants.append({
+                "url": url,
+                "bitrate": item.get("bit_rate") or 0,
+                "content_type": content or "video/mp4",
+                "width": media.get("width") or 0,
+                "height": media.get("height") or 0,
+            })
+        best = None
+        if variants:
+            best = max(variants, key=lambda item: (item["width"] * item["height"], item["bitrate"]))
+        url = (best or {}).get("url")
+        if not url:
+            return None
+        return {
+            "type": "gif",
+            "url": url,
+            "thumbnail_url": media.get("preview_image_url") or "",
+            "variants": variants,
+            "width": media.get("width") or 0,
+            "height": media.get("height") or 0,
+        }
+    return None
+
+def convert_api_post(post, media_by_key):
+    metrics = post.get("public_metrics") if isinstance(post.get("public_metrics"), dict) else {}
+    created = post.get("created_at") or ""
+    ts = 0
+    if created:
+        try:
+            ts = int(datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            ts = 0
+    reply = None
+    reposted = None
+    if post.get("in_reply_to_user_id"):
+        reply = {"status": post.get("in_reply_to_user_id")}
+    for ref in post.get("referenced_tweets") or []:
+        if not isinstance(ref, dict):
+            continue
+        if ref.get("type") == "replied_to":
+            reply = {"status": ref.get("id")}
+        elif ref.get("type") == "retweeted":
+            reposted = ref.get("id") or "retweet"
+    media_all = []
+    for key in ((post.get("attachments") or {}).get("media_keys")) or []:
+        item = api_media_item(media_by_key.get(key) or {})
+        if item:
+            media_all.append(item)
+    pid = str(post.get("id") or "")
+    return {
+        "id": pid,
+        "text": api_display_text(post),
+        "url": f"https://x.com/Kevin_Logan/status/{pid}",
+        "created_timestamp": ts,
+        "likes": int(metrics.get("like_count") or 0),
+        "replies": int(metrics.get("reply_count") or 0),
+        "author": {"screen_name": "Kevin_Logan"},
+        "replying_to": reply,
+        "reposted_by": reposted,
+        "media": {"all": media_all},
+    }
+
+def x_api_error_reason(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        code = exc.code
+        if code == 401:
+            return "HTTP 401 auth error"
+        if code == 402:
+            return "HTTP 402 billing error"
+        if code == 403:
+            return "HTTP 403 auth or billing error"
+        if code == 429:
+            return "HTTP 429 rate limit"
+        return f"HTTP {code} error"
+    return f"{type(exc).__name__}: {exc}"
+
+def x_api_get(path, query):
+    """One billed GET. No retries. The bearer token is never logged."""
+    token = bearer_token()
+    url = X_API + path
+    if query:
+        url += "?" + urllib.parse.urlencode(query)
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": "Bearer " + token,
+            "User-Agent": "kevin-linkpage/1.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=20) as response:
+        return json.load(response)
+
+def format_api_counts(user):
+    metrics = (user or {}).get("public_metrics") if isinstance(user, dict) else None
+    if not isinstance(metrics, dict):
+        return None
+    try:
+        return [
+            f"{int(metrics['tweet_count']):,}",
+            f"{int(metrics['followers_count']):,}",
+            f"{int(metrics['following_count']):,}",
+        ]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+def x_api_fallback(snapshot):
+    """One user lookup and one timeline call. Returns (posts, counts, status).
+
+    status is "ok", "no_new", or "failed".
+    """
+    if not bearer_token():
+        print("x api fallback skipped: X_BEARER_TOKEN is missing; keeping last good post")
+        return None, None, "failed"
+    cache = load_timeline_cache()
+    try:
+        user_payload = x_api_get(
+            "/2/users/by/username/Kevin_Logan",
+            {"user.fields": "public_metrics"},
+        )
     except Exception as e:
-        return publish_fallback(tpl, f"fetch failed, keeping last good post: {e}")
+        print("x api fallback failed:", x_api_error_reason(e) + "; keeping last good post")
+        return None, None, "failed"
+    user = user_payload.get("data") if isinstance(user_payload, dict) else None
+    counts_now = format_api_counts(user)
+    user_id = str((user or {}).get("id") or cache.get("user_id") or X_USER_ID)
+    query = {
+        "max_results": str(X_POST_LIMIT),
+        "exclude": "replies,retweets",
+        "tweet.fields": "created_at,public_metrics,entities,note_tweet,attachments,in_reply_to_user_id,referenced_tweets,author_id",
+        "expansions": "attachments.media_keys",
+        "media.fields": "media_key,type,url,preview_image_url,variants,width,height",
+    }
+    cached_posts = cache.get("posts") if isinstance(cache.get("posts"), list) else []
+    since_num = max(
+        post_id_number((snapshot or {}).get("id")),
+        post_id_number(cache.get("newest_id")),
+    )
+    since_id = str(since_num) if since_num else ""
+    # since_id is only correct when the cached timeline can still supply the meme
+    # and the current post if the API returns nothing newer.
+    use_since = bool(since_id and cached_posts)
+    if use_since:
+        query["since_id"] = since_id
+    try:
+        timeline = x_api_get(f"/2/users/{user_id}/tweets", query)
+    except Exception as e:
+        print("x api fallback failed:", x_api_error_reason(e) + "; keeping last good post")
+        return None, counts_now, "failed"
+    if not isinstance(timeline, dict):
+        print("x api fallback failed: timeline response was not JSON; keeping last good post")
+        return None, counts_now, "failed"
+    rows = timeline.get("data") or []
+    meta = timeline.get("meta") if isinstance(timeline.get("meta"), dict) else {}
+    result_count = meta.get("result_count")
+    if use_since and (result_count == 0 or not rows):
+        print("x api: no new posts; keeping the current post and meme")
+        cache["user_id"] = user_id
+        save_timeline_cache(cache)
+        return cached_posts, counts_now, "no_new"
+    media_by_key = {}
+    includes = timeline.get("includes") if isinstance(timeline.get("includes"), dict) else {}
+    for media in includes.get("media") or []:
+        if isinstance(media, dict) and media.get("media_key"):
+            media_by_key[media["media_key"]] = media
+    converted = [convert_api_post(row, media_by_key) for row in rows if isinstance(row, dict)]
+    posts = merge_posts(converted, cached_posts if use_since else [])
+    newest = posts[0]["id"] if posts else since_id
+    save_timeline_cache({"user_id": user_id, "newest_id": newest, "posts": posts[:40]})
+    if not posts:
+        print("x api fallback failed: timeline returned no posts; keeping last good post")
+        return None, counts_now, "failed"
+    print("x api fallback: got", len(converted), "posts")
+    return posts, counts_now, "ok"
+
+def remember_fxtwitter_posts(posts):
+    if not isinstance(posts, list) or not posts:
+        return
+    cache = load_timeline_cache()
+    newest_num = max([post_id_number(post.get("id")) for post in posts] + [post_id_number(cache.get("newest_id"))])
+    cache["posts"] = posts[:40]
+    if newest_num:
+        cache["newest_id"] = str(newest_num)
+    save_timeline_cache(cache)
+
+def render_kept_post(tpl, snapshot, fetched_counts):
+    data = dict(snapshot)
+    posts_n, fol_n, fing_n = resolve_counts(fetched_counts, previous_counts(snapshot))
+    data["posts"] = posts_n
+    data["followers"] = fol_n
+    data["following"] = fing_n
+    save_snapshot(data)
+    render(tpl, data)
+    print("kept current post and meme:", snapshot.get("url"))
+    return 0
+
+def publish_posts(tpl, posts, fetched_counts):
     p = latest_post(posts)
     if not p:
         return publish_fallback(tpl, "no suitable post, keeping last good post")
@@ -396,7 +677,7 @@ def main():
             else:
                 print("meme download failed; not hotlinking", mm.get("url"))
     meme = chosen_meme(meme, previous.get("meme"))
-    posts_n, fol_n, fing_n = resolve_counts(counts(), previous_counts(previous))
+    posts_n, fol_n, fing_n = resolve_counts(fetched_counts, previous_counts(previous))
     data = {
         "id": p.get("id"),
         "text": p["text"],
@@ -412,6 +693,23 @@ def main():
     render(tpl, data)
     print("post:", p["url"], "| meme:", mp["url"] if mp else None)
     return 0
+
+def main():
+    tpl = open("template.html", encoding="utf-8").read()
+    previous = load_snapshot()
+    try:
+        posts = fetch()
+    except Exception as e:
+        print("fxtwitter timeline failed:", e)
+        posts, api_counts, status = x_api_fallback(previous)
+        if status == "no_new" and previous:
+            return render_kept_post(tpl, previous, api_counts)
+        if status != "ok" or not posts:
+            return publish_fallback(tpl, "fetch failed, keeping last good post")
+        return publish_posts(tpl, posts, api_counts)
+    remember_fxtwitter_posts(posts)
+    # Profile counts stay on the free fxtwitter path. A miss keeps last good counts.
+    return publish_posts(tpl, posts, counts())
 
 def _copy_into_site(src, dest):
     if not os.path.isfile(src):

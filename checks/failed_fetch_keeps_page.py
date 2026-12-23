@@ -52,6 +52,7 @@ def main():
 
         module.fetch = boom
         module.urllib.request.urlopen = boom
+        os.environ.pop("X_BEARER_TOKEN", None)
         previous = os.getcwd()
         try:
             os.chdir(tmp)
