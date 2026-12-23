@@ -5,61 +5,89 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kevin Logan</title>
 <meta name="description" content="Tech enthusiast, rocketry fan, outdoor explorer, family man. A bit sarcastic. Running a fleet of Grok Bots.">
+<link rel="canonical" href="https://kevinrlogan.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kevinrlogan.com/">
+<meta property="og:title" content="Kevin Logan">
+<meta property="og:description" content="Tech enthusiast, rocketry fan, outdoor explorer, family man. A bit sarcastic. Running a fleet of Grok Bots.">
+<meta property="og:image" content="https://kevinrlogan.com/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kevin Logan — kevinrlogan.com">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Kevin Logan">
+<meta name="twitter:description" content="Tech enthusiast, rocketry fan, outdoor explorer, family man. A bit sarcastic. Running a fleet of Grok Bots.">
+<meta name="twitter:image" content="https://kevinrlogan.com/share.png">
+<meta name="twitter:image:alt" content="Kevin Logan — kevinrlogan.com">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   :root{--bg:#06070b;--text:#f1f5fb;--muted:#9aa7b8;--a:#4aa8ff;--b:#8a5cff;--c:#ff5fa2}
   *{box-sizing:border-box}
-  html{scroll-behavior:smooth}
+  html{scroll-behavior:smooth;overflow-x:hidden}
   body{margin:0;min-height:100vh;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;background:var(--bg);overflow-x:hidden;display:flex;justify-content:center;padding:54px 18px 40px}
-  .glow{position:fixed;inset:0;z-index:-1;overflow:hidden}
+  .glow{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
   .glow i{position:absolute;width:520px;height:520px;border-radius:50%;filter:blur(110px);opacity:.45;animation:float 14s ease-in-out infinite}
   .glow i:nth-child(1){background:var(--a);top:-160px;left:-120px}
   .glow i:nth-child(2){background:var(--b);top:30%;right:-200px;animation-delay:-5s}
   .glow i:nth-child(3){background:var(--c);bottom:-220px;left:20%;opacity:.3;animation-delay:-9s}
   @keyframes float{0%,100%{transform:translate(0,0)}50%{transform:translate(40px,-30px)}}
-  main{width:100%;max-width:500px;text-align:center}
+  main{width:100%;max-width:500px;min-width:0;text-align:center}
   .ring{width:136px;height:136px;margin:0 auto 20px;border-radius:50%;padding:4px;background:conic-gradient(from 0deg,var(--a),var(--b),var(--c),var(--a));animation:spin 8s linear infinite;box-shadow:0 0 40px rgba(138,92,255,.45)}
   .ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;border:4px solid var(--bg);animation:unspin 8s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes unspin{to{transform:rotate(-360deg)}}
-  h1{margin:0;font-size:34px;letter-spacing:-.5px;background:linear-gradient(90deg,#fff,#b9d9ff,#d3c2ff);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .handle{color:var(--muted);margin:6px 0 16px;font-size:15px}
-  .bio{line-height:1.55;margin:0 auto 18px;max-width:390px;font-size:16px;color:#dfe7f2}
-  .stats{display:flex;gap:10px;justify-content:center;margin-bottom:18px;flex-wrap:wrap}
-  .stat{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(10px);border-radius:14px;padding:10px 16px;min-width:96px}
-  .stat b{display:block;font-size:18px}.stat span{font-size:12px;color:var(--muted)}
+  h1{margin:0;font-size:34px;letter-spacing:-.5px;background:linear-gradient(90deg,#fff,#b9d9ff,#d3c2ff);-webkit-background-clip:text;background-clip:text;color:transparent;overflow-wrap:anywhere}
+  .handle{color:var(--muted);margin:6px 0 16px;font-size:15px;overflow-wrap:anywhere}
+  .bio{line-height:1.55;margin:0 auto 18px;max-width:390px;font-size:16px;color:#dfe7f2;overflow-wrap:anywhere}
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:18px}
+  .stat{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(10px);border-radius:14px;padding:10px 6px;min-width:0}
+  .stat b{display:block;font-size:clamp(13px,4.2vw,18px);line-height:1.2;overflow-wrap:anywhere}.stat span{display:block;font-size:12px;color:var(--muted);line-height:1.2;overflow-wrap:anywhere}
   .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:26px}
-  .chip{font-size:13px;padding:7px 12px;border-radius:999px;background:rgba(74,168,255,.12);border:1px solid rgba(74,168,255,.35);color:#cfe6ff}
+  .chip{font-size:13px;padding:7px 12px;border-radius:999px;background:rgba(74,168,255,.12);border:1px solid rgba(74,168,255,.35);color:#cfe6ff;max-width:100%;overflow-wrap:anywhere}
   .chip:nth-child(2n){background:rgba(138,92,255,.12);border-color:rgba(138,92,255,.4);color:#e0d6ff}
   .chip:nth-child(3n){background:rgba(255,95,162,.12);border-color:rgba(255,95,162,.4);color:#ffd3e6}
   .latest{margin:6px 0 20px;text-align:left}
-  .lh{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 4px 8px;display:flex;align-items:center;gap:8px}
+  .lh{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 4px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .lh .when{margin-left:auto;text-transform:none;letter-spacing:0}
-  .dot{width:8px;height:8px;border-radius:50%;background:#3ddc84;box-shadow:0 0 10px #3ddc84;animation:pulse 2s infinite}
+  .lh .when time{font-style:normal}
+  .dot{width:8px;height:8px;border-radius:50%;background:#3ddc84;box-shadow:0 0 10px #3ddc84;animation:pulse 2s infinite;flex:0 0 auto}
   @keyframes pulse{50%{opacity:.35}}
   a.post{display:block;text-decoration:none;color:var(--text);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(14px);border-radius:16px;padding:16px 18px;transition:border-color .15s,box-shadow .15s}
   a.post:hover{border-color:var(--c);box-shadow:0 10px 36px rgba(255,95,162,.22)}
-  a.post p{margin:0 0 10px;line-height:1.5;font-size:15px;white-space:pre-line}
-  .meta{font-size:12px;color:var(--muted)}
+  a.post p{margin:0 0 10px;line-height:1.5;font-size:15px;white-space:pre-line;overflow-wrap:anywhere}
+  .meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
   .meme{margin:0 0 20px;text-align:left}
   .meme .box{display:block;border-radius:16px;overflow:hidden;border:1px solid rgba(255,255,255,.14);background:#000;transition:border-color .15s,box-shadow .15s}
   .meme .box:hover{border-color:var(--c);box-shadow:0 10px 36px rgba(255,95,162,.22)}
   .meme img,.meme video{display:block;width:100%;height:auto}
-  .meme .cap{font-size:13px;color:var(--muted);padding:8px 4px 0}
+  .meme .cap{font-size:13px;color:var(--muted);padding:8px 4px 0;overflow-wrap:anywhere}
   .bot{margin:0 0 20px;text-align:left}
   a.botcard{display:block;text-decoration:none;color:var(--text);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(14px);border-radius:16px;overflow:hidden;transition:border-color .15s,box-shadow .15s}
   a.botcard:hover{border-color:var(--c);box-shadow:0 10px 36px rgba(255,95,162,.22)}
   a.botcard img{display:block;width:100%;height:auto;aspect-ratio:1200/630;object-fit:cover;background:#f5f5f5}
   .bb{display:block;padding:14px 18px 16px}
-  .bn{display:block;font-weight:700;font-size:18px;margin-bottom:4px}
-  .bd{display:block;font-size:14px;line-height:1.45;color:#dfe7f2;margin-bottom:12px}
+  .bn{display:block;font-weight:700;font-size:18px;margin-bottom:4px;overflow-wrap:anywhere}
+  .bd{display:block;font-size:14px;line-height:1.45;color:#dfe7f2;margin-bottom:12px;overflow-wrap:anywhere}
   .try{display:inline-block;font-size:14px;font-weight:650;padding:8px 16px;border-radius:999px;background:linear-gradient(135deg,var(--a),var(--b));color:#fff}
-  a.link{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;color:var(--text);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(14px);border-radius:16px;padding:17px 20px;margin:13px 0;text-align:left;transition:transform .15s,border-color .15s,box-shadow .15s}
+  a.link{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;text-decoration:none;color:var(--text);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(14px);border-radius:16px;padding:17px 20px;margin:13px 0;text-align:left;transition:transform .15s,border-color .15s,box-shadow .15s}
   a.link:hover{transform:translateY(-3px) scale(1.01);border-color:var(--a);box-shadow:0 10px 36px rgba(74,168,255,.28)}
   a.link.hero{background:linear-gradient(135deg,rgba(74,168,255,.28),rgba(138,92,255,.28));border-color:rgba(138,92,255,.6)}
-  .t{font-weight:650;font-size:16px}.s{display:block;color:var(--muted);font-size:13px;margin-top:3px;font-weight:400}
-  .arrow{font-size:22px;color:var(--a);transition:transform .15s}a.link:hover .arrow{transform:translateX(4px)}
-  .note{margin-top:30px;font-size:13px;color:var(--muted);line-height:1.5;max-width:400px;margin-left:auto;margin-right:auto}
-  footer{margin-top:26px;color:#5e6b7c;font-size:12px}
+  a.link>span:first-child{min-width:0;flex:1 1 auto}
+  .t{font-weight:650;font-size:16px;overflow-wrap:anywhere}.s{display:block;color:var(--muted);font-size:13px;margin-top:3px;font-weight:400;overflow-wrap:anywhere}
+  .arrow{flex:0 0 auto;font-size:22px;color:var(--a);transition:transform .15s}a.link:hover .arrow{transform:translateX(4px)}
+  .note{margin-top:30px;font-size:13px;color:var(--muted);line-height:1.5;max-width:400px;margin-left:auto;margin-right:auto;overflow-wrap:anywhere}
+  footer{margin-top:26px;color:var(--muted);font-size:12px}
+  @media (max-width:360px){
+    body{padding:40px 12px 32px}
+    h1{font-size:28px}
+    a.link{padding:14px 12px;gap:8px}
+    a.post{padding:14px 12px}
+    .stats{gap:6px}
+    .stat{padding:8px 3px}
+    .stat span{font-size:10px}
+  }
   @media (prefers-reduced-motion: reduce){
     html{scroll-behavior:auto}
     *,*::before,*::after{animation:none !important;transition:none !important}
@@ -86,7 +114,7 @@
   </div>
 
   <div class="latest">
-    <div class="lh"><span class="dot"></span> Latest post <span class="when">1h ago</span></div>
+    <div class="lh"><span class="dot"></span> Latest post <span class="when"><time class="ago" datetime="2026-10-18T13:23:35Z">66d ago</time></span></div>
     <a class="post" href="https://x.com/Kevin_Logan/status/2111810423905304988"><p>I have to imagine it went something like this behind closed doors:
 
 “Look we don’t know what we are doing. If we get regulations in place and then something crazy happens. We can just blame the GOV for not shutting us down fast enough”
@@ -94,7 +122,7 @@
 Or something like that.</p><span class="meta">3 likes · 0 replies · View on X</span></a>
   </div>
 
-  <div class="meme"><div class="lh"><span class="dot"></span> LATEST PHOTO / MEME</div><a class="box" href="https://x.com/Kevin_Logan/status/2111684584047833508"><img src="meme.jpg" alt="Latest meme" loading="lazy"></a><div class="cap">Never going to miss the opportunity to share Grok Bot with someone.</div></div>
+  <div class="meme"><div class="lh"><span class="dot"></span> LATEST PHOTO / MEME</div><a class="box" href="https://x.com/Kevin_Logan/status/2111684584047833508" aria-label="Never going to miss the opportunity to share Grok Bot with someone."><img src="meme.jpg" alt="Never going to miss the opportunity to share Grok Bot with someone." loading="lazy"></a><div class="cap">Never going to miss the opportunity to share Grok Bot with someone.</div></div>
 
   <div class="bot"><div class="lh"><span class="dot"></span> Latest Grok Bot</div><a class="botcard" href="https://x.ai/bot/0zdwc6Tybp9Y87KQEny3W"><img src="bot.png" alt="Junk Mail Stopper preview" loading="lazy" width="1200" height="630"><span class="bb"><span class="bn">Junk Mail Stopper</span><span class="bd">Snap a photo of any junk mail that comes to your mailbox and it files that sender&#x27;s free removal, then logs every request.</span><span class="try">Try it <span aria-hidden="true">&rarr;</span></span></span></a></div>
 
@@ -126,6 +154,22 @@ Or something like that.</p><span class="meta">3 likes · 0 replies · View on X<
     document.addEventListener("visibilitychange",play);
     if(mq.addEventListener)mq.addEventListener("change",play);
   });
+  var stamp=document.querySelector("time.ago");
+  if(stamp){
+    var iso=stamp.getAttribute("datetime");
+    var then=iso?Date.parse(iso):NaN;
+    if(!isNaN(then)){
+      var ago=function(){
+        var s=Math.max(0,Math.floor((Date.now()-then)/1000));
+        if(s<3600)return Math.max(1,Math.floor(s/60))+"m ago";
+        if(s<86400)return Math.floor(s/3600)+"h ago";
+        return Math.floor(s/86400)+"d ago";
+      };
+      var tick=function(){stamp.textContent=ago()};
+      tick();
+      setInterval(tick,30000);
+    }
+  }
 })();
 </script>
 </body>
