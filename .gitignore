@@ -2,3 +2,4 @@
 __pycache__/
 .linkpage-cache/
 site/
+snapshot/timeline.json
