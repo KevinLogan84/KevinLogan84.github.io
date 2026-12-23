@@ -1,29 +1,45 @@
 #!/usr/bin/env python3
 """Build index.html from template.html: Kevin's latest original post + latest meme.
 
-No API key needed. A failed X fetch must not fail the deploy: rebuild from
-snapshot/post.json (the last good post) or keep the committed index.html.
+fxtwitter is the normal source. When the timeline fails, nitter RSS supplies
+recent original post ids and fxtwitter's single-status lookup loads each post.
+A failed fetch must not fail the deploy: rebuild from snapshot/post.json
+(the last good post) or keep the committed index.html.
 """
 import html, json, os, re, sys, urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 URL = "https://api.fxtwitter.com/2/profile/Kevin_Logan/statuses?count=100"
+STATUS_URL = "https://api.fxtwitter.com/status/"
+NITTER_RSS = (
+    "https://nitter.cf/Kevin_Logan/rss",
+    "https://nitter.gq/Kevin_Logan/rss",
+)
 ME = "kevin_logan"
 SNAPSHOT = "snapshot/post.json"
+TIMELINE_CACHE = "snapshot/timeline.json"
+CACHE_POST_LIMIT = 40
+RSS_ID_LIMIT = 20
 UNKNOWN_COUNT = "—"
+USER_AGENTS = ("kevin-linkpage/1.0", "Mozilla/5.0 (compatible; linkpage)")
+_STATUS_ID = re.compile(r"/status/(\d+)")
 
 def fetch():
+    # Short retries: enough for a brief blip, not the old ~4 minute wait.
+    # The RSS backup is the fallback after these attempts fail.
     import time
     last = None
-    for i in range(6):
-        for ua in ("kevin-linkpage/1.0", "Mozilla/5.0 (compatible; linkpage)"):
+    for i in range(3):
+        for ua in USER_AGENTS:
             try:
                 req = urllib.request.Request(URL, headers={"User-Agent": ua})
-                with urllib.request.urlopen(req, timeout=30) as r:
+                with urllib.request.urlopen(req, timeout=15) as r:
                     return json.load(r)["results"]
             except Exception as e:
                 last = e
-        time.sleep(10 * (i + 1))
+        if i < 2:
+            time.sleep(2 * (i + 1))
     raise last
 
 def mine(p):
@@ -354,12 +370,200 @@ def publish_fallback(tpl, reason):
     print("wrote static fallback index.html")
     return 0
 
-def main():
-    tpl = open("template.html", encoding="utf-8").read()
+def http_get(url, timeout=15):
+    last = None
+    for ua in USER_AGENTS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": ua})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except Exception as e:
+            last = e
+    raise last
+
+def load_timeline_cache():
     try:
-        posts = fetch()
-    except Exception as e:
-        return publish_fallback(tpl, f"fetch failed, keeping last good post: {e}")
+        with open(TIMELINE_CACHE, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def save_timeline_cache(data):
+    os.makedirs(os.path.dirname(TIMELINE_CACHE), exist_ok=True)
+    tmp = TIMELINE_CACHE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, TIMELINE_CACHE)
+
+def post_id_number(value):
+    text = str(value or "")
+    return int(text) if text.isdigit() else 0
+
+def merge_posts(newer, older):
+    seen = set()
+    merged = []
+    for post in list(newer or []) + list(older or []):
+        pid = str((post or {}).get("id") or "")
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        merged.append(post)
+    merged.sort(key=lambda post: post_id_number(post.get("id")), reverse=True)
+    return merged
+
+def remember_posts(posts):
+    if not isinstance(posts, list) or not posts:
+        return
+    cache = load_timeline_cache()
+    newest_num = max(
+        [post_id_number(post.get("id")) for post in posts]
+        + [post_id_number(cache.get("newest_id"))]
+    )
+    cache["posts"] = posts[:CACHE_POST_LIMIT]
+    if newest_num:
+        cache["newest_id"] = str(newest_num)
+    save_timeline_cache(cache)
+
+def looks_like_rss(body):
+    if not body:
+        return False
+    text = body.decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else str(body)
+    head = text.lstrip()[:400].lower()
+    return "<rss" in head or "<feed" in head
+
+def rss_item_id(item):
+    guid = (item.findtext("guid") or "").strip()
+    if guid.isdigit():
+        return guid
+    link = (item.findtext("link") or "").strip()
+    match = _STATUS_ID.search(link)
+    return match.group(1) if match else ""
+
+def skip_rss_item(title):
+    text = (title or "").strip()
+    lowered = text.lower()
+    if lowered.startswith("pinned:"):
+        return True
+    if text.startswith("R to @"):
+        return True
+    if lowered.startswith("rt by @"):
+        return True
+    return False
+
+def parse_nitter_rss(body):
+    """Return newest original status ids. Skip the pinned item and replies."""
+    if not looks_like_rss(body):
+        raise ValueError("response was not RSS")
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError as e:
+        raise ValueError(f"malformed RSS: {e}") from e
+    ids = []
+    seen = set()
+    for item in root.findall("./channel/item"):
+        title = item.findtext("title") or ""
+        if skip_rss_item(title):
+            continue
+        pid = rss_item_id(item)
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        ids.append(pid)
+        if len(ids) >= RSS_ID_LIMIT:
+            break
+    if not ids:
+        raise ValueError("RSS had no original posts")
+    return ids
+
+def fetch_nitter_rss():
+    last = None
+    for url in NITTER_RSS:
+        host = url.split("/")[2]
+        try:
+            body = http_get(url, timeout=15)
+        except Exception as e:
+            last = e
+            print(f"nitter RSS failed ({host}):", e)
+            continue
+        if not looks_like_rss(body):
+            last = ValueError(f"{host} did not return real RSS")
+            print(f"nitter RSS failed ({host}): did not return real RSS")
+            continue
+        try:
+            ids = parse_nitter_rss(body)
+        except Exception as e:
+            last = e
+            print(f"nitter RSS failed ({host}):", e)
+            continue
+        print(f"nitter RSS: {len(ids)} original posts from {host}")
+        return ids
+    raise last or RuntimeError("nitter RSS failed")
+
+def convert_status_tweet(tweet):
+    if not isinstance(tweet, dict):
+        return None
+    pid = str(tweet.get("id") or "")
+    if not pid:
+        return None
+    media = tweet.get("media") if isinstance(tweet.get("media"), dict) else {}
+    items = media.get("all") if isinstance(media.get("all"), list) else []
+    return {
+        "id": pid,
+        "text": tweet.get("text") or "",
+        "url": tweet.get("url") or f"https://x.com/Kevin_Logan/status/{pid}",
+        "created_timestamp": tweet.get("created_timestamp") or 0,
+        "likes": tweet.get("likes") or 0,
+        "replies": tweet.get("replies") or 0,
+        "author": tweet.get("author") or {"screen_name": "Kevin_Logan"},
+        "replying_to": tweet.get("replying_to"),
+        "reposted_by": tweet.get("reposted_by"),
+        "media": {"all": items},
+    }
+
+def fetch_status(pid):
+    body = http_get(STATUS_URL + str(pid), timeout=15)
+    payload = json.loads(body.decode("utf-8"))
+    tweet = payload.get("tweet") if isinstance(payload, dict) else None
+    if not isinstance(tweet, dict) and isinstance(payload, dict):
+        tweet = payload.get("status")
+    post = convert_status_tweet(tweet)
+    if not post:
+        raise ValueError(f"status {pid} had no post")
+    return post
+
+def rss_backup():
+    """Discover ids from nitter RSS, then load each post from fxtwitter."""
+    ids = fetch_nitter_rss()
+    cache = load_timeline_cache()
+    cached = cache.get("posts") if isinstance(cache.get("posts"), list) else []
+    cached_by_id = {str(post.get("id")): post for post in cached if isinstance(post, dict)}
+    hydrated = []
+    newest_id = ids[0]
+    newest_ok = False
+    for pid in ids:
+        try:
+            hydrated.append(fetch_status(pid))
+            if pid == newest_id:
+                newest_ok = True
+        except Exception as e:
+            print(f"fxtwitter status lookup failed for {pid}:", e)
+            cached_post = cached_by_id.get(pid)
+            if cached_post:
+                hydrated.append(cached_post)
+                if pid == newest_id:
+                    newest_ok = True
+    if not newest_ok:
+        raise RuntimeError(f"fxtwitter status lookup failed for newest post {newest_id}")
+    posts = merge_posts(hydrated, cached)
+    if not latest_post(posts):
+        raise RuntimeError("rss backup found no suitable post")
+    remember_posts(posts)
+    print("rss backup: got", len(hydrated), "posts")
+    return posts
+
+def publish_posts(tpl, posts, fetched_counts):
     p = latest_post(posts)
     if not p:
         return publish_fallback(tpl, "no suitable post, keeping last good post")
@@ -396,7 +600,7 @@ def main():
             else:
                 print("meme download failed; not hotlinking", mm.get("url"))
     meme = chosen_meme(meme, previous.get("meme"))
-    posts_n, fol_n, fing_n = resolve_counts(counts(), previous_counts(previous))
+    posts_n, fol_n, fing_n = resolve_counts(fetched_counts, previous_counts(previous))
     data = {
         "id": p.get("id"),
         "text": p["text"],
@@ -412,6 +616,25 @@ def main():
     render(tpl, data)
     print("post:", p["url"], "| meme:", mp["url"] if mp else None)
     return 0
+
+def main():
+    tpl = open("template.html", encoding="utf-8").read()
+    try:
+        posts = fetch()
+    except Exception as e:
+        print("fxtwitter timeline failed:", e)
+        try:
+            posts = rss_backup()
+        except Exception as backup_error:
+            print("rss backup failed:", backup_error)
+            return publish_fallback(
+                tpl,
+                f"fetch failed, keeping last good post: {backup_error}",
+            )
+        # Profile counts stay on fxtwitter. A miss keeps last good counts.
+        return publish_posts(tpl, posts, counts())
+    remember_posts(posts)
+    return publish_posts(tpl, posts, counts())
 
 def _copy_into_site(src, dest):
     if not os.path.isfile(src):
