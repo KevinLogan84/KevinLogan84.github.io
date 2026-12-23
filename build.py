@@ -59,6 +59,71 @@ def ago(ts):
     if s < 86400: return f"{s // 3600}h ago"
     return f"{s // 86400}d ago"
 
+def iso_utc(ts):
+    if not ts:
+        return ""
+    return datetime.fromtimestamp(int(ts), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+_GIF_SIZE = re.compile(r"/(\d+)x(\d+)/")
+
+def gif_sources(media):
+    """Collect unique GIF file URLs the source actually listed, with any size hints."""
+    found = []
+    seen = set()
+
+    def add(url, bitrate=0, width=0, height=0):
+        if not url or url in seen:
+            if url and url in seen and (width or height or bitrate):
+                for i, item in enumerate(found):
+                    if item[0] == url:
+                        found[i] = (
+                            url,
+                            max(item[1], int(bitrate or 0)),
+                            max(item[2], int(width or 0)),
+                            max(item[3], int(height or 0)),
+                        )
+                        break
+            return
+        seen.add(url)
+        w, h = int(width or 0), int(height or 0)
+        if (not w or not h) and url:
+            match = _GIF_SIZE.search(url)
+            if match:
+                w, h = int(match.group(1)), int(match.group(2))
+        found.append((url, int(bitrate or 0), w, h))
+
+    add(media.get("url"), 0, media.get("width") or 0, media.get("height") or 0)
+    for item in list(media.get("formats") or []) + list(media.get("variants") or []):
+        if not isinstance(item, dict):
+            continue
+        container = (item.get("container") or item.get("content_type") or item.get("codec") or "")
+        url = item.get("url") or ""
+        if "mpegurl" in container or url.endswith(".m3u8"):
+            continue
+        add(url, item.get("bitrate") or 0, item.get("width") or 0, item.get("height") or 0)
+    return found
+
+def best_gif_url(media):
+    """Highest-resolution GIF URL the source listed. Does not invent a larger file."""
+    sources = gif_sources(media or {})
+    if not sources:
+        return None
+    ranked = sorted(sources, key=lambda item: (item[2] * item[3], item[1], item[2], item[3]), reverse=True)
+    best = ranked[0]
+    if len(sources) == 1:
+        size = f"{best[2]}x{best[3]}" if best[2] and best[3] else "unknown size"
+        print(f"gif source offered one variant ({size}); nothing larger to download")
+    else:
+        print(
+            "gif chose highest-resolution variant",
+            best[0],
+            f"{best[2]}x{best[3]}" if best[2] and best[3] else f"bitrate {best[1]}",
+            "from",
+            len(sources),
+            "listed files",
+        )
+    return best[0]
+
 def save(url, name):
     # Read the whole body first, then replace name. A dropped connection must
     # not truncate the meme file the page is already serving, and the page
@@ -168,22 +233,28 @@ def write_index(text):
         f.write(text)
     os.replace(tmp, "index.html")
 
+def meme_label(meme):
+    cap = (meme.get("caption") or "").strip()
+    return cap or "Latest photo or meme"
+
 def meme_html(meme):
     if not meme:
         return ""
     url = html.escape(meme.get("page_url") or "https://x.com/Kevin_Logan")
     cap = (meme.get("caption") or "").strip()
     cap_html = f'<div class="cap">{html.escape(cap)}</div>' if cap else ""
+    label = html.escape(meme_label(meme), quote=True)
     if meme.get("type") == "gif" and meme.get("video") and os.path.exists(meme["video"]):
         poster = meme.get("poster") or ""
         poster_attr = f' poster="{html.escape(poster)}"' if poster and os.path.exists(poster) else ""
-        el = f'<video src="{html.escape(meme["video"])}"{poster_attr} loop muted playsinline preload="metadata"></video>'
+        el = (f'<video src="{html.escape(meme["video"])}"{poster_attr} loop muted playsinline '
+              f'preload="metadata" aria-label="{label}"></video>')
     elif meme.get("type") == "photo" and meme.get("image") and os.path.exists(meme["image"]):
-        el = f'<img src="{html.escape(meme["image"])}" alt="Latest meme" loading="lazy">'
+        el = f'<img src="{html.escape(meme["image"])}" alt="{label}" loading="lazy">'
     else:
         return ""
     return (f'<div class="meme"><div class="lh"><span class="dot"></span> LATEST PHOTO / MEME</div>'
-            f'<a class="box" href="{url}">{el}</a>{cap_html}</div>')
+            f'<a class="box" href="{url}" aria-label="{label}">{el}</a>{cap_html}</div>')
 
 LATEST_BOT = "latest-bot.json"
 
@@ -253,7 +324,8 @@ def render(tpl, data):
               .replace("{{FOLLOWING}}", following or UNKNOWN_COUNT)
               .replace("{{TEXT}}", html.escape(data["text"]))
               .replace("{{URL}}", html.escape(data["url"]))
-              .replace("{{WHEN}}", when)
+              .replace("{{WHEN}}", html.escape(when))
+              .replace("{{ISO}}", html.escape(iso_utc(ts), quote=True))
               .replace("{{META}}", html.escape(data.get("meta") or "View on X"))
               .replace("{{MEME}}", meme_html(data.get("meme")))
               .replace("{{LATEST_BOT}}", bot_html(_bot())))
@@ -300,7 +372,7 @@ def main():
         page_url = mp["url"]
         cap = (mp.get("text") or "").strip()
         if mm["type"] == "gif":
-            video = save(mm["url"], "meme.mp4")
+            video = save(best_gif_url(mm), "meme.mp4")
             if video:
                 poster = save(mm.get("thumbnail_url", ""), "meme.jpg") if mm.get("thumbnail_url") else None
                 meme = {
@@ -341,26 +413,45 @@ def main():
     print("post:", p["url"], "| meme:", mp["url"] if mp else None)
     return 0
 
-def publish_redirect_stub():
-    """Copy redirect stubs into site/ so they ship with the Pages artifact.
-
-    Assemble site only copies a fixed list (index.html, images) and that
-    workflow list cannot be edited from this token. mkdir -p site in that
-    step leaves files already written under site/.
-    """
-    src = os.path.join("brassy-monkey", "index.html")
+def _copy_into_site(src, dest):
     if not os.path.isfile(src):
         return
-    dest_dir = os.path.join("site", "brassy-monkey")
-    os.makedirs(dest_dir, exist_ok=True)
-    dest = os.path.join(dest_dir, "index.html")
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     with open(src, "rb") as src_file:
         data = src_file.read()
     with open(dest, "wb") as dest_file:
         dest_file.write(data)
 
+def publish_redirect_stub():
+    """Copy redirect stubs into site/ so they ship with the Pages artifact.
+
+    Assemble site copies a fixed list. mkdir -p site in that step leaves
+    files already written under site/.
+    """
+    _copy_into_site(
+        os.path.join("brassy-monkey", "index.html"),
+        os.path.join("site", "brassy-monkey", "index.html"),
+    )
+
+def publish_site_files():
+    """Copy icons, the share card, and 404.html into site/ before Assemble.
+
+    Assemble also copies these names. Writing them here means a missed
+    assemble entry still leaves the files in the artifact directory.
+    """
+    os.makedirs("site", exist_ok=True)
+    for name in (
+        "favicon.ico",
+        "favicon.png",
+        "apple-touch-icon.png",
+        "share.png",
+        "404.html",
+    ):
+        _copy_into_site(name, os.path.join("site", name))
+
 
 if __name__ == "__main__":
     code = main()
     publish_redirect_stub()
+    publish_site_files()
     sys.exit(code)

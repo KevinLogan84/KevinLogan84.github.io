@@ -1,7 +1,13 @@
 name: Update link page
 on:
   schedule:
+    # GitHub often delays or drops a single hourly slot. Extra off-peak
+    # minutes make a missed slot less costly. This does not guarantee
+    # hourly updates. The repo is public, so standard runner minutes apply.
     - cron: "7 * * * *"
+    - cron: "23 * * * *"
+    - cron: "41 * * * *"
+    - cron: "53 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -9,7 +15,9 @@ on:
 # Permissions are set per job. A workflow-level read cap would block the keepalive write.
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  # Queue a later run instead of cancelling an in-progress build or deploy
+  # when a backup cron fires while another run is still going.
+  cancel-in-progress: false
 jobs:
   build:
     # ubuntu-latest is moving to Ubuntu 26.04 through 2026-11-19, so pin the
@@ -50,6 +58,7 @@ jobs:
           cp bot.png site/ 2>/dev/null || true
           cp meme.jpg site/ 2>/dev/null || true
           cp meme.mp4 site/ 2>/dev/null || true
+          cp favicon.ico favicon.png apple-touch-icon.png share.png 404.html site/
       - name: Pack last good page
         if: github.event_name != 'pull_request'
         run: |
