@@ -323,7 +323,8 @@ def main():
         problems.append("rss_backup: GIF meme or poster was not downloaded.")
     if (got["snap"].get("meme") or {}).get("type") != "gif":
         problems.append("rss_backup: snapshot meme type was not gif.")
-    if got["snap"].get("posts") != "5,146":
+    committed = json.loads((root / "snapshot" / "post.json").read_text(encoding="utf-8"))
+    if got["snap"].get("posts") != committed.get("posts"):
         problems.append(
             "rss_backup: profile miss did not keep last good counts "
             f"(got {got['snap'].get('posts')!r})."
@@ -347,9 +348,8 @@ def main():
         problems.append(f"rss_backup: RSS failure exited {got['code']}.")
     if "nitter RSS failed" not in got["output"]:
         problems.append("rss_backup: RSS failure did not name the RSS source.")
-    if "I have to imagine" not in got["page"] and "OLD PAGE" not in got["page"]:
-        if not got["page"].strip():
-            problems.append("rss_backup: RSS failure did not leave a page.")
+    if not got["page"].strip():
+        problems.append("rss_backup: RSS failure did not leave a page.")
     if got["snap"].get("url") and got["snap"]["url"] not in got["page"] and "OLD PAGE" not in got["page"]:
         problems.append("rss_backup: RSS failure did not keep the last good post.")
 
