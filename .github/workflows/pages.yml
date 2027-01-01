@@ -1,13 +1,14 @@
 name: Update link page
 on:
   schedule:
-    # GitHub often delays or drops a single hourly slot. Extra off-peak
-    # minutes make a missed slot less costly. This does not guarantee
-    # hourly updates. The repo is public, so standard runner minutes apply.
+    # clock.yml drives rebuilds every 30 minutes once its wait timer is set.
+    # GitHub often delays or drops these slots, so they serve as a backstop
+    # that restarts the clock. The repo is public, so standard runner minutes apply.
     - cron: "7 * * * *"
     - cron: "23 * * * *"
     - cron: "41 * * * *"
     - cron: "53 * * * *"
+  # Also how clock.yml and any outside scheduler start a rebuild.
   workflow_dispatch:
   push:
     branches: [main]
@@ -50,6 +51,9 @@ jobs:
         # build.py exits 0 when the X fetch fails and keeps the last good post.
         # The failed-fetch proof lives in checks/failed_fetch_keeps_page.py so it
         # cannot rewrite this index.html before Assemble site copies it.
+        env:
+          # When every feed fails, wait this many seconds and try once more.
+          LINKPAGE_RETRY_WAIT: ${{ github.event_name != 'pull_request' && '90' || '0' }}
         run: python3 build.py
       - name: Assemble site
         run: |
@@ -115,15 +119,23 @@ jobs:
         if: always() && !cancelled() && steps.deployment.outcome != 'success' && steps.deployment_retry.outcome != 'success'
         run: exit 1
 
+  # Restarts the half-hour clock if it stopped, and keeps the schedule enabled:
   # GitHub disables scheduled workflows after 60 days without repository activity.
   keepalive:
-    if: github.event_name == 'schedule'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:
+      actions: write
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - name: Start the half-hour clock if it stopped
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/clock.py arm
       - name: Keep the schedule alive
+        if: github.event_name != 'push'
         run: |
           set -euo pipefail
           now=$(date +%s)

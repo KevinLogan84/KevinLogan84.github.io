@@ -1,0 +1,30 @@
+name: Half-hour clock
+# One run waits behind the 30-minute wait timer of the half-hour-clock
+# environment (no runner is held while it waits), then arms the next run and
+# starts pages.yml. pages.yml restarts the chain if it ever stops.
+# Disable this workflow to stop the clock. See .github/clock.py.
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  tick:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment:
+      name: half-hour-clock
+      # The wait timer still applies, without 48 deployment records a day.
+      deployment: false
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Arm the next tick and rebuild the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/clock.py tick

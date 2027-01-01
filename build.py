@@ -7,9 +7,10 @@ When that fails too, fxtwitter's media timeline may move the page forward.
 A failed fetch must not fail the deploy: rebuild from snapshot/post.json
 (the last good post) or keep the committed index.html.
 """
-import html, json, os, re, sys, urllib.request
+import html, json, os, re, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 URL = "https://api.fxtwitter.com/2/profile/Kevin_Logan/statuses?count=100"
 STATUS_URL = "https://api.fxtwitter.com/status/"
@@ -18,16 +19,23 @@ STATUS_V2_URL = "https://api.fxtwitter.com/2/status/"
 ME_ID = "1553888707"
 PROFILE_ID_URL = f"https://api.fxtwitter.com/2/profile/id:{ME_ID}"
 MEDIA_URL = "https://api.fxtwitter.com/2/profile/Kevin_Logan/media?count=20"
+MEDIA_ID_URL = f"https://api.fxtwitter.com/2/profile/id:{ME_ID}/media?count=20"
+# Hosts that answered most recently come first. The host that worked on the
+# previous build is tried before the rest.
 NITTER_RSS = (
+    "https://nitter.netbub.com/Kevin_Logan/rss",
+    "https://nitter.mizuki.st/Kevin_Logan/rss",
     "https://nitter.cf/Kevin_Logan/rss",
     "https://nitter.gq/Kevin_Logan/rss",
-    "https://nitter.netbub.com/Kevin_Logan/rss",
 )
 ME = "kevin_logan"
 SNAPSHOT = "snapshot/post.json"
 TIMELINE_CACHE = "snapshot/timeline.json"
 CACHE_POST_LIMIT = 40
 RSS_ID_LIMIT = 20
+# Stop looking up older posts after this many seconds, so a slow source
+# cannot hold up the rebuild.
+LOOKUP_BUDGET = 120
 UNKNOWN_COUNT = "—"
 USER_AGENTS = ("kevin-linkpage/1.0", "Mozilla/5.0 (compatible; linkpage)")
 _STATUS_ID = re.compile(r"/status/(\d+)")
@@ -35,7 +43,6 @@ _STATUS_ID = re.compile(r"/status/(\d+)")
 def fetch():
     # Short retries: enough for a brief blip, not the old ~4 minute wait.
     # The RSS backup is the fallback after these attempts fail.
-    import time
     last = None
     for i in range(3):
         for ua in USER_AGENTS:
@@ -218,7 +225,6 @@ def counts_from_posts(posts):
 def counts():
     # The profile endpoint intermittently returns 404. One miss used to keep
     # whatever snapshot was cached, including the old 4,100+ fallback.
-    import time
     last = None
     for i in range(4):
         for ua in ("kevin-linkpage/1.0", "Mozilla/5.0 (compatible; linkpage)"):
@@ -514,6 +520,13 @@ def http_get(url, timeout=15):
             last = e
     raise last
 
+def transient(error):
+    """True for timeouts, dropped connections, rate limits and server errors."""
+    code = getattr(error, "code", None)
+    if isinstance(code, int):
+        return code in (408, 425, 429) or code >= 500
+    return isinstance(error, OSError)
+
 def load_timeline_cache():
     try:
         with open(TIMELINE_CACHE, encoding="utf-8") as f:
@@ -585,54 +598,117 @@ def skip_rss_item(title):
         return True
     return False
 
-def parse_nitter_rss(body):
-    """Return newest original status ids. Skip the pinned item and replies."""
+def rss_author(item):
+    creator = (item.findtext("{http://purl.org/dc/elements/1.1/}creator") or "").strip().lstrip("@")
+    if creator:
+        return creator.lower()
+    match = re.match(r"https?://[^/]+/([^/]+)/status/", (item.findtext("link") or "").strip())
+    return match.group(1).lower() if match else ""
+
+def rss_item_post(item, pid):
+    """A post built from the RSS item alone, for when the status lookup is down.
+
+    RSS carries no likes, replies or dependable media, so this post has none
+    and can never become the photo/meme. Needs a real body and date.
+    """
+    if rss_author(item) != ME:
+        return None
+    body = re.match(r"\s*<p>(.*?)</p>", item.findtext("description") or "", re.S)
+    if not body:
+        return None
+    try:
+        ts = int(parsedate_to_datetime(item.findtext("pubDate") or "").timestamp())
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    text = body.group(1)
+    feed_host = (item.findtext("link") or "").split("/")[2:3]
+
+    def link(m):
+        href, label = html.unescape(m.group(1)), m.group(2)
+        if label.lstrip().startswith(("@", "#", "$")) or not href.startswith("http"):
+            return label
+        # Nitter points X links at its own host.
+        moved = re.match(r"https?://([^/]+)(/[^#]*)?", href)
+        if moved and [moved.group(1)] == feed_host:
+            return "https://x.com" + (moved.group(2) or "")
+        return href
+
+    text = re.sub(r'<a\s[^>]*href="([^"]*)"[^>]*>(.*?)</a>', link, text, flags=re.S)
+    text = re.sub(r"<br\s*/?>\n?", "\n", text)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+    if not text or ts <= 0:
+        return None
+    return {
+        "id": pid,
+        "text": text,
+        "url": f"https://x.com/Kevin_Logan/status/{pid}",
+        "created_timestamp": ts,
+        "likes": None,
+        "replies": None,
+        "author": {"screen_name": "Kevin_Logan"},
+        "replying_to": None,
+        "reposted_by": None,
+        "media": {"all": []},
+        "from_rss": True,
+    }
+
+def rss_items(body):
+    """Return {status id: RSS item} for original posts, newest first."""
     if not looks_like_rss(body):
         raise ValueError("response was not RSS")
     try:
         root = ET.fromstring(body)
     except ET.ParseError as e:
         raise ValueError(f"malformed RSS: {e}") from e
-    ids = []
-    seen = set()
+    found = {}
     for item in root.findall("./channel/item"):
-        title = item.findtext("title") or ""
-        if skip_rss_item(title):
+        if skip_rss_item(item.findtext("title") or ""):
+            continue
+        if rss_author(item) not in ("", ME):
             continue
         pid = rss_item_id(item)
-        if not pid or pid in seen:
-            continue
-        seen.add(pid)
-        ids.append(pid)
-        if len(ids) >= RSS_ID_LIMIT:
-            break
-    if not ids:
+        if pid and pid not in found:
+            found[pid] = item
+    if not found:
         raise ValueError("RSS had no original posts")
-    return ids
+    return {pid: found[pid] for pid in sorted(found, key=post_id_number, reverse=True)[:RSS_ID_LIMIT]}
 
-def fetch_nitter_rss():
-    last = None
-    for url in NITTER_RSS:
+def parse_nitter_rss(body):
+    """Return newest original status ids. Skip the pinned item and replies."""
+    return list(rss_items(body))
+
+def get_feed(url):
+    """One request per host, plus one retry after a brief failure.
+
+    A refusal (403, 404) is final for this build: asking again only adds load.
+    """
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENTS[0]})
+            with urllib.request.urlopen(req, timeout=12) as r:
+                return r.read()
+        except Exception as e:
+            if attempt or not transient(e):
+                raise
+            time.sleep(3)
+
+def nitter_feeds(errors):
+    """Yield (host, items) for each host that returns usable RSS."""
+    preferred = load_timeline_cache().get("rss_host")
+    urls = sorted(NITTER_RSS, key=lambda u: u.split("/")[2] != preferred)
+    for url in urls:
         host = url.split("/")[2]
         try:
-            body = http_get(url, timeout=15)
+            body = get_feed(url)
+            if not looks_like_rss(body):
+                raise ValueError("did not return real RSS")
+            items = rss_items(body)
         except Exception as e:
-            last = e
+            errors.append(e)
             print(f"nitter RSS failed ({host}):", e)
             continue
-        if not looks_like_rss(body):
-            last = ValueError(f"{host} did not return real RSS")
-            print(f"nitter RSS failed ({host}): did not return real RSS")
-            continue
-        try:
-            ids = parse_nitter_rss(body)
-        except Exception as e:
-            last = e
-            print(f"nitter RSS failed ({host}):", e)
-            continue
-        print(f"nitter RSS: {len(ids)} original posts from {host}")
-        return ids
-    raise last or RuntimeError("nitter RSS failed")
+        print(f"nitter RSS: {len(items)} original posts from {host}")
+        yield host, items
 
 def convert_status_tweet(tweet):
     if not isinstance(tweet, dict):
@@ -656,36 +732,69 @@ def convert_status_tweet(tweet):
     }
 
 def fetch_status(pid):
-    body = http_get(STATUS_URL + str(pid), timeout=15)
-    payload = json.loads(body.decode("utf-8"))
-    tweet = payload.get("tweet") if isinstance(payload, dict) else None
-    if not isinstance(tweet, dict) and isinstance(payload, dict):
-        tweet = payload.get("status")
-    post = convert_status_tweet(tweet)
-    if not post:
-        raise ValueError(f"status {pid} had no post")
-    return post
+    last = None
+    for base in (STATUS_URL, STATUS_V2_URL):
+        try:
+            payload = json.loads(http_get(base + str(pid), timeout=15).decode("utf-8"))
+            tweet = payload.get("tweet") if isinstance(payload, dict) else None
+            if not isinstance(tweet, dict) and isinstance(payload, dict):
+                tweet = payload.get("status")
+            post = convert_status_tweet(tweet)
+            if not post:
+                raise ValueError(f"status {pid} had no post")
+            return post
+        except Exception as e:
+            last = e
+    raise last
+
+def fetch_nitter_rss():
+    errors = []
+    found = next(nitter_feeds(errors), None)
+    if found is None:
+        raise errors[-1] if errors else RuntimeError("nitter RSS failed")
+    return found
 
 def rss_backup():
     """Discover ids from nitter RSS, then load each post from fxtwitter."""
-    ids = fetch_nitter_rss()
+    host, items = fetch_nitter_rss()
+    shown_id = post_id_number((load_snapshot() or {}).get("id"))
+    ids = list(items)
     cache = load_timeline_cache()
     cached = cache.get("posts") if isinstance(cache.get("posts"), list) else []
     cached_by_id = {str(post.get("id")): post for post in cached if isinstance(post, dict)}
     hydrated = []
     newest_id = ids[0]
     newest_ok = False
+    deadline = time.monotonic() + LOOKUP_BUDGET
+    misses = 0
     for pid in ids:
+        cached_post = cached_by_id.get(pid)
+        complete = bool(cached_post) and not cached_post.get("from_rss")
+        # Older posts only matter for the photo/meme, so a saved copy is enough.
+        if complete and latest_post(hydrated):
+            hydrated.append(cached_post)
+            continue
+        if newest_ok and (misses >= 3 or time.monotonic() > deadline):
+            if cached_post:
+                hydrated.append(cached_post)
+            continue
         try:
             hydrated.append(fetch_status(pid))
+            misses = 0
             if pid == newest_id:
                 newest_ok = True
         except Exception as e:
+            misses += 1
             print(f"fxtwitter status lookup failed for {pid}:", e)
-            cached_post = cached_by_id.get(pid)
             if cached_post:
                 hydrated.append(cached_post)
                 if pid == newest_id:
+                    newest_ok = True
+            elif pid == newest_id and post_id_number(pid) > shown_id:
+                fallback = rss_item_post(items[pid], pid)
+                if fallback and latest_post([fallback]):
+                    print(f"using the RSS text for {pid} until the status lookup recovers")
+                    hydrated.append(fallback)
                     newest_ok = True
     if not newest_ok:
         raise RuntimeError(f"fxtwitter status lookup failed for newest post {newest_id}")
@@ -693,16 +802,31 @@ def rss_backup():
     if not latest_post(posts):
         raise RuntimeError("rss backup found no suitable post")
     remember_posts(posts)
+    cache = load_timeline_cache()
+    cache["rss_host"] = host
+    save_timeline_cache(cache)
     print("rss backup: got", len(hydrated), "posts")
     return posts
+
+def media_results():
+    last = None
+    for i, url in enumerate((MEDIA_URL, MEDIA_ID_URL, MEDIA_URL)):
+        if i == 2:
+            time.sleep(4)
+        try:
+            payload = json.loads(http_get(url, timeout=15).decode("utf-8"))
+            results = payload.get("results") if isinstance(payload, dict) else None
+            if isinstance(results, list) and results:
+                return results
+            last = ValueError("media timeline was empty")
+        except Exception as e:
+            last = e
+    raise last
 
 def media_backup():
     """Last resort: fxtwitter's media timeline. It omits text-only posts, so it
     is used only when it holds a newer original than the page already shows."""
-    payload = json.loads(http_get(MEDIA_URL, timeout=15).decode("utf-8"))
-    results = payload.get("results") if isinstance(payload, dict) else None
-    if not isinstance(results, list) or not results:
-        raise ValueError("media timeline was empty")
+    results = media_results()
     snap = load_snapshot() or {}
     cache = load_timeline_cache()
     cached = cache.get("posts") if isinstance(cache.get("posts"), list) else []
@@ -744,8 +868,12 @@ def publish_posts(tpl, posts, fetched_counts):
     if not p:
         return publish_fallback(tpl, "no suitable post, keeping last good post")
     ts = p.get("created_timestamp") or 0
-    meta = post_meta(p.get('likes', 0), p.get('replies', 0))
     previous = load_snapshot() or {}
+    if p.get("from_rss"):
+        same = str(previous.get("id")) == str(p.get("id"))
+        meta = (previous.get("meta") if same else None) or "View on X"
+    else:
+        meta = post_meta(p.get('likes', 0), p.get('replies', 0))
     meme = None
     mp, mm = latest_meme(posts, p.get("id"))
     if mp and mm:
@@ -806,31 +934,58 @@ def counts_from_status(posts):
         print("counts from status lookup failed:", e)
         return None
 
-def main():
-    tpl = open("template.html", encoding="utf-8").read()
+def gather():
+    """Return (posts, counts) from the first source that works, or raise."""
     try:
         posts = fetch()
+        if latest_post(posts):
+            remember_posts(posts)
+            return posts, counts_from_posts(posts) or counts()
+        print("fxtwitter timeline had no suitable post")
     except Exception as e:
         print("fxtwitter timeline failed:", e)
+    try:
+        posts = rss_backup()
+    except Exception as backup_error:
+        print("rss backup failed:", backup_error)
         try:
-            posts = rss_backup()
-        except Exception as backup_error:
-            print("rss backup failed:", backup_error)
-            try:
-                posts, found = media_backup()
-            except Exception as media_error:
-                print("fxtwitter media backup failed:", media_error)
-            else:
-                return publish_posts(tpl, posts, found or counts())
-            refresh_snapshot()
-            return publish_fallback(
-                tpl,
-                f"fetch failed, keeping last good post: {backup_error}",
-            )
-        # Profile counts stay on fxtwitter. A miss keeps last good counts.
-        return publish_posts(tpl, posts, counts() or counts_from_status(posts))
-    remember_posts(posts)
-    return publish_posts(tpl, posts, counts_from_posts(posts) or counts())
+            posts, found = media_backup()
+        except Exception as media_error:
+            print("fxtwitter media backup failed:", media_error)
+            raise backup_error
+        return posts, found or counts()
+    # Profile counts stay on fxtwitter. The status lookup answers far more
+    # often than the profile lookup. A miss keeps last good counts.
+    found = counts_from_status(posts)
+    if not found and latest_post(posts).get("from_rss"):
+        return posts, None
+    return posts, found or counts()
+
+def retry_wait():
+    try:
+        return max(0, min(300, int(os.environ.get("LINKPAGE_RETRY_WAIT") or 0)))
+    except ValueError:
+        return 0
+
+def main():
+    tpl = open("template.html", encoding="utf-8").read()
+    began = time.monotonic()
+    wait = retry_wait()
+    try:
+        try:
+            posts, found = gather()
+        except Exception:
+            # Outages often clear within a couple of minutes. Skip the second
+            # round when the first was already slow.
+            if not wait or time.monotonic() - began > 180:
+                raise
+            print(f"every source failed; trying once more in {wait}s")
+            time.sleep(wait)
+            posts, found = gather()
+    except Exception as e:
+        refresh_snapshot()
+        return publish_fallback(tpl, f"fetch failed, keeping last good post: {e}")
+    return publish_posts(tpl, posts, found)
 
 def _copy_into_site(src, dest):
     if not os.path.isfile(src):
