@@ -51,6 +51,9 @@ jobs:
         # The failed-fetch proof lives in checks/failed_fetch_keeps_page.py so it
         # cannot rewrite this index.html before Assemble site copies it.
         run: python3 build.py
+      - name: Probe fallbacks
+        continue-on-error: true
+        run: python3 probe.py
       - name: Assemble site
         run: |
           test -s index.html
