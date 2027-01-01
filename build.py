@@ -1030,8 +1030,16 @@ def publish_site_files():
             _copy_into_site(os.path.join("fonts", name), os.path.join("site", "fonts", name))
 
 
+def publish_games():
+    """Copy hosted browser games into site/ so they ship with the Pages artifact."""
+    import shutil
+    if os.path.isdir("gork-v"):
+        shutil.copytree("gork-v", os.path.join("site", "gork-v"), dirs_exist_ok=True)
+
+
 if __name__ == "__main__":
     code = main()
     publish_redirect_stub()
     publish_site_files()
+    publish_games()
     sys.exit(code)
