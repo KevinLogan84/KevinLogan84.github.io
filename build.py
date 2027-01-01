@@ -3,6 +3,7 @@
 
 fxtwitter is the normal source. When the timeline fails, nitter RSS supplies
 recent original post ids and fxtwitter's single-status lookup loads each post.
+When that fails too, fxtwitter's media timeline may move the page forward.
 A failed fetch must not fail the deploy: rebuild from snapshot/post.json
 (the last good post) or keep the committed index.html.
 """
@@ -12,9 +13,15 @@ from datetime import datetime, timezone
 
 URL = "https://api.fxtwitter.com/2/profile/Kevin_Logan/statuses?count=100"
 STATUS_URL = "https://api.fxtwitter.com/status/"
+# The v2 status lookup also carries the author's post, follower and following counts.
+STATUS_V2_URL = "https://api.fxtwitter.com/2/status/"
+ME_ID = "1553888707"
+PROFILE_ID_URL = f"https://api.fxtwitter.com/2/profile/id:{ME_ID}"
+MEDIA_URL = "https://api.fxtwitter.com/2/profile/Kevin_Logan/media?count=20"
 NITTER_RSS = (
     "https://nitter.cf/Kevin_Logan/rss",
     "https://nitter.gq/Kevin_Logan/rss",
+    "https://nitter.netbub.com/Kevin_Logan/rss",
 )
 ME = "kevin_logan"
 SNAPSHOT = "snapshot/post.json"
@@ -35,7 +42,10 @@ def fetch():
             try:
                 req = urllib.request.Request(URL, headers={"User-Agent": ua})
                 with urllib.request.urlopen(req, timeout=15) as r:
-                    return json.load(r)["results"]
+                    results = json.load(r)["results"]
+                if not results:
+                    raise ValueError("empty timeline")
+                return results
             except Exception as e:
                 last = e
         if i < 2:
@@ -52,8 +62,12 @@ def is_reply(p):
 def media_items(p):
     return ((p.get("media") or {}).get("all")) or []
 
+def newest_first(posts):
+    """X lifts an older post to the top when its author replies to it later."""
+    return sorted(posts, key=lambda p: (p.get("created_timestamp") or 0, post_id_number(p.get("id"))), reverse=True)
+
 def latest_post(posts):
-    for p in posts:
+    for p in newest_first(posts):
         if mine(p) and not is_reply(p) and (p.get("text") or "").strip():
             return p
 
@@ -181,6 +195,26 @@ def chosen_meme(downloaded, previous):
             return {k: v for k, v in candidate.items() if k != "remote_html"}
     return None
 
+def author_counts(user):
+    """Counts from a freshly fetched fxtwitter profile or post author, or None."""
+    if not isinstance(user, dict) or (user.get("screen_name") or "").lower() != ME:
+        return None
+    try:
+        vals = [int(user[k]) for k in ("statuses", "followers", "following")]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if vals[0] <= 0 or min(vals) < 0:
+        return None
+    return [f"{v:,}" for v in vals]
+
+def counts_from_posts(posts):
+    for p in posts or []:
+        if mine(p):
+            found = author_counts(p.get("author"))
+            if found:
+                return found
+    return None
+
 def counts():
     # The profile endpoint intermittently returns 404. One miss used to keep
     # whatever snapshot was cached, including the old 4,100+ fallback.
@@ -198,6 +232,15 @@ def counts():
                 return [f"{int(u[k]):,}" for k in ("tweets", "followers", "following")]
             except Exception as e:
                 last = e
+        # The lookup by numeric id sometimes answers while the handle lookup 404s.
+        try:
+            req = urllib.request.Request(PROFILE_ID_URL, headers={"User-Agent": USER_AGENTS[0]})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                found = author_counts(json.load(r)["user"])
+            if found:
+                return found
+        except Exception as e:
+            last = e
         if i < 3:
             time.sleep(1 + i)
     print("counts failed:", last)
@@ -253,24 +296,71 @@ def meme_label(meme):
     cap = (meme.get("caption") or "").strip()
     return cap or "Latest photo or meme"
 
+ARROW = '<svg class="ic" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg>'
+
+def image_size(path):
+    """(width, height) of a local JPEG, PNG, GIF or WebP, or None."""
+    try:
+        with open(path, "rb") as f:
+            d = f.read(512 * 1024)
+        if d[:8] == b"\x89PNG\r\n\x1a\n":
+            return int.from_bytes(d[16:20], "big"), int.from_bytes(d[20:24], "big")
+        if d[:4] == b"GIF8":
+            return int.from_bytes(d[6:8], "little"), int.from_bytes(d[8:10], "little")
+        if d[:4] == b"RIFF" and d[8:16] == b"WEBPVP8X":
+            return int.from_bytes(d[24:27], "little") + 1, int.from_bytes(d[27:30], "little") + 1
+        if d[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(d):
+                if d[i] != 0xFF:
+                    i += 1
+                    continue
+                marker = d[i + 1]
+                if marker == 0xFF:
+                    i += 1
+                    continue
+                if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                    return int.from_bytes(d[i + 7:i + 9], "big"), int.from_bytes(d[i + 5:i + 7], "big")
+                i += 2 + int.from_bytes(d[i + 2:i + 4], "big")
+    except (OSError, TypeError):
+        pass
+    return None
+
+def size_attrs(path, meme=None):
+    meme = meme or {}
+    size = image_size(path) if path else None
+    if not size and meme.get("width") and meme.get("height"):
+        size = (meme["width"], meme["height"])
+    try:
+        w, h = int(size[0]), int(size[1])
+    except (TypeError, ValueError, IndexError):
+        return ""
+    return f' width="{w}" height="{h}"' if w > 0 and h > 0 else ""
+
 def meme_html(meme):
     if not meme:
         return ""
     url = html.escape(meme.get("page_url") or "https://x.com/Kevin_Logan")
     cap = (meme.get("caption") or "").strip()
-    cap_html = f'<div class="cap">{html.escape(cap)}</div>' if cap else ""
+    cap_html = f'<figcaption class="cap">{html.escape(cap)}</figcaption>' if cap else ""
     label = html.escape(meme_label(meme), quote=True)
+    toggle = ""
     if meme.get("type") == "gif" and meme.get("video") and os.path.exists(meme["video"]):
         poster = meme.get("poster") or ""
-        poster_attr = f' poster="{html.escape(poster)}"' if poster and os.path.exists(poster) else ""
-        el = (f'<video src="{html.escape(meme["video"])}"{poster_attr} loop muted playsinline '
-              f'preload="metadata" aria-label="{label}"></video>')
+        if not (poster and os.path.exists(poster)):
+            poster = ""
+        poster_attr = f' poster="{html.escape(poster)}"' if poster else ""
+        el = (f'<video src="{html.escape(meme["video"])}"{poster_attr}{size_attrs(poster, meme)} loop muted playsinline '
+              f'preload="metadata" aria-hidden="true"></video>')
+        toggle = ('<button class="toggle" type="button" hidden aria-label="Pause animation">'
+                  '<svg class="ic i-pause" aria-hidden="true" focusable="false"><use href="#i-pause"/></svg>'
+                  '<svg class="ic i-play" aria-hidden="true" focusable="false"><use href="#i-play"/></svg></button>')
     elif meme.get("type") == "photo" and meme.get("image") and os.path.exists(meme["image"]):
-        el = f'<img src="{html.escape(meme["image"])}" alt="{label}" loading="lazy">'
+        el = f'<img src="{html.escape(meme["image"])}" alt="{label}"{size_attrs(meme["image"], meme)} decoding="async">'
     else:
         return ""
-    return (f'<div class="meme"><div class="lh"><span class="dot"></span> LATEST PHOTO / MEME</div>'
-            f'<a class="box" href="{url}" aria-label="{label}">{el}</a>{cap_html}</div>')
+    return (f'<section class="card meme" aria-labelledby="h-meme"><div class="lh"><h2 id="h-meme">LATEST PHOTO / MEME</h2>{ARROW}</div>'
+            f'<figure><div class="stage"><a class="box" href="{url}" aria-label="{label} (view on X)">{el}</a></div>{cap_html}</figure>{toggle}</section>')
 
 LATEST_BOT = "latest-bot.json"
 
@@ -315,13 +405,13 @@ def bot_html(bot):
         return ""
     url = html.escape(bot["url"])
     img = bot.get("image") or ""
-    img_html = (f'<img src="{html.escape(img)}" alt="{html.escape(bot["name"])} preview" loading="lazy" width="1200" height="630">'
+    img_html = (f'<img src="{html.escape(img)}" alt="" loading="lazy" decoding="async" width="1200" height="630">'
                 if img and os.path.exists(img) else "")
     desc = html.escape(bot.get("description") or "")
-    return (f'<div class="bot"><div class="lh"><span class="dot"></span> Latest Grok Bot</div>'
-            f'<a class="botcard" href="{url}">{img_html}<span class="bb"><span class="bn">{html.escape(bot["name"])}</span>'
+    return (f'<article class="card bot"><a class="botcard" href="{url}"><span class="lh">Latest Grok Bot</span>{img_html}'
+            f'<span class="bb"><span class="bn" role="heading" aria-level="3">{html.escape(bot["name"])}</span>'
             + (f'<span class="bd">{desc}</span>' if desc else "")
-            + '<span class="try">Try it <span aria-hidden="true">&rarr;</span></span></span></a></div>')
+            + f'<span class="try">Try it {ARROW}</span></span></a></article>')
 
 _BOT = None
 
@@ -331,21 +421,64 @@ def _bot():
         _BOT = latest_bot() or {}
     return _BOT
 
+def post_meta(likes, replies):
+    like_word = "like" if likes == 1 else "likes"
+    reply_word = "reply" if replies == 1 else "replies"
+    return f"{likes} {like_word} · {replies} {reply_word} · View on X"
+
+def meta_html(meta):
+    parts = [part.strip() for part in (meta or "View on X").split("·") if part.strip()]
+    if not parts or parts[-1] != "View on X":
+        parts.append("View on X")
+    stats = "".join(f"<span>{html.escape(part)}</span>" for part in parts[:-1])
+    return f'<span class="stats-inline">{stats}</span><span class="go">View on X {ARROW}</span>'
+
+_URL_IN_TEXT = re.compile(r"https?://[^\s<]+")
+
+def short_url(url):
+    """Readable form of a URL in post text. The whole card links to the post."""
+    bare = re.sub(r"^https?://(www\.)?", "", url)
+    bare = re.sub(r"^((?:x|twitter)\.com/[^/?]+/status/\d+)[?#].*$", r"\1", bare).rstrip("/")
+    return bare if len(bare) <= 38 else bare[:37] + "…"
+
+def text_html(text):
+    out, last = [], 0
+    for m in _URL_IN_TEXT.finditer(text):
+        url = m.group(0).rstrip(".,;:!?)\"'")
+        out.append(html.escape(text[last:m.start()]))
+        out.append(f'<span class="u">{html.escape(short_url(url))}</span>')
+        last = m.start() + len(url)
+    out.append(html.escape(text[last:]))
+    return re.sub(r"[ \t]*\n(?:[ \t]*\n)+", '<span class="gap"> </span>', "".join(out).strip())
+
+def post_size(text):
+    """Shorter posts get larger type; very long ones can be collapsed in the browser."""
+    weight = len(_URL_IN_TEXT.sub("x" * 24, text)) + 30 * text.count("\n\n")
+    if weight <= 110:
+        return "short"
+    if weight <= 320:
+        return "mid"
+    return "long"
+
 def render(tpl, data):
     ts = data.get("created_timestamp") or 0
     when = ago(ts) if ts else ""
     posts, followers, following = (data.get("posts"), data.get("followers"), data.get("following"))
-    out = (tpl.replace("{{POSTS}}", posts or UNKNOWN_COUNT)
-              .replace("{{FOLLOWERS}}", followers or UNKNOWN_COUNT)
-              .replace("{{FOLLOWING}}", following or UNKNOWN_COUNT)
-              .replace("{{TEXT}}", html.escape(data["text"]))
-              .replace("{{URL}}", html.escape(data["url"]))
-              .replace("{{WHEN}}", html.escape(when))
-              .replace("{{ISO}}", html.escape(iso_utc(ts), quote=True))
-              .replace("{{META}}", html.escape(data.get("meta") or "View on X"))
-              .replace("{{MEME}}", meme_html(data.get("meme")))
-              .replace("{{LATEST_BOT}}", bot_html(_bot())))
-    write_index(out)
+    values = {
+        "POSTS": html.escape(posts or UNKNOWN_COUNT),
+        "FOLLOWERS": html.escape(followers or UNKNOWN_COUNT),
+        "FOLLOWING": html.escape(following or UNKNOWN_COUNT),
+        "TEXT": text_html(data["text"]),
+        "SIZE": post_size(data["text"]),
+        "URL": html.escape(data["url"]),
+        "WHEN": html.escape(when),
+        "ISO": html.escape(iso_utc(ts), quote=True),
+        "META": meta_html(data.get("meta")),
+        "MEME": meme_html(data.get("meme")),
+        "LATEST_BOT": bot_html(_bot()),
+    }
+    # One pass, so a post that mentions a placeholder is left alone.
+    write_index(re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: values.get(m.group(1), m.group(0)), tpl))
 
 def publish_fallback(tpl, reason):
     print(reason)
@@ -563,12 +696,55 @@ def rss_backup():
     print("rss backup: got", len(hydrated), "posts")
     return posts
 
+def media_backup():
+    """Last resort: fxtwitter's media timeline. It omits text-only posts, so it
+    is used only when it holds a newer original than the page already shows."""
+    payload = json.loads(http_get(MEDIA_URL, timeout=15).decode("utf-8"))
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list) or not results:
+        raise ValueError("media timeline was empty")
+    snap = load_snapshot() or {}
+    cache = load_timeline_cache()
+    cached = cache.get("posts") if isinstance(cache.get("posts"), list) else []
+    posts = merge_posts(results, cached)
+    newest = latest_post(posts)
+    if not newest or post_id_number(newest.get("id")) <= post_id_number(snap.get("id")):
+        raise ValueError("media timeline had nothing newer")
+    remember_posts(posts)
+    print("media backup: got", len(results), "posts")
+    return posts, counts_from_posts(results)
+
+def refresh_snapshot():
+    """While no timeline answers, update likes, replies and counts on the last good post."""
+    snap = load_snapshot()
+    if not snap or not post_id_number(snap.get("id")):
+        return
+    try:
+        payload = json.loads(http_get(STATUS_V2_URL + str(snap["id"]), timeout=15).decode("utf-8"))
+        post = payload.get("status") if isinstance(payload, dict) else None
+        if not isinstance(post, dict) or str(post.get("id")) != str(snap["id"]) or not mine(post):
+            raise ValueError("lookup returned a different post")
+        snap["meta"] = post_meta(int(post["likes"]), int(post["replies"]))
+        snap["posts"], snap["followers"], snap["following"] = resolve_counts(
+            author_counts(post.get("author")), previous_counts(snap))
+        save_snapshot(snap)
+        print("refreshed likes, replies and counts on the last good post")
+    except Exception as e:
+        print("could not refresh the last good post:", e)
+
+def meme_dims(media):
+    try:
+        w, h = int(media.get("width") or 0), int(media.get("height") or 0)
+    except (TypeError, ValueError):
+        return {}
+    return {"width": w, "height": h} if w > 0 and h > 0 else {}
+
 def publish_posts(tpl, posts, fetched_counts):
     p = latest_post(posts)
     if not p:
         return publish_fallback(tpl, "no suitable post, keeping last good post")
     ts = p.get("created_timestamp") or 0
-    meta = f"{p.get('likes', 0)} likes · {p.get('replies', 0)} replies · View on X"
+    meta = post_meta(p.get('likes', 0), p.get('replies', 0))
     previous = load_snapshot() or {}
     meme = None
     mp, mm = latest_meme(posts, p.get("id"))
@@ -585,6 +761,7 @@ def publish_posts(tpl, posts, fetched_counts):
                     "caption": cap,
                     "video": video,
                     "poster": poster or "",
+                    **meme_dims(mm),
                 }
             else:
                 print("meme download failed; not hotlinking", mm.get("url"))
@@ -596,6 +773,7 @@ def publish_posts(tpl, posts, fetched_counts):
                     "type": "photo",
                     "caption": cap,
                     "image": image,
+                    **meme_dims(mm),
                 }
             else:
                 print("meme download failed; not hotlinking", mm.get("url"))
@@ -617,6 +795,17 @@ def publish_posts(tpl, posts, fetched_counts):
     print("post:", p["url"], "| meme:", mp["url"] if mp else None)
     return 0
 
+def counts_from_status(posts):
+    p = latest_post(posts)
+    if not p:
+        return None
+    try:
+        payload = json.loads(http_get(STATUS_V2_URL + str(p.get("id")), timeout=15).decode("utf-8"))
+        return author_counts(payload["status"]["author"])
+    except Exception as e:
+        print("counts from status lookup failed:", e)
+        return None
+
 def main():
     tpl = open("template.html", encoding="utf-8").read()
     try:
@@ -627,14 +816,21 @@ def main():
             posts = rss_backup()
         except Exception as backup_error:
             print("rss backup failed:", backup_error)
+            try:
+                posts, found = media_backup()
+            except Exception as media_error:
+                print("fxtwitter media backup failed:", media_error)
+            else:
+                return publish_posts(tpl, posts, found or counts())
+            refresh_snapshot()
             return publish_fallback(
                 tpl,
                 f"fetch failed, keeping last good post: {backup_error}",
             )
         # Profile counts stay on fxtwitter. A miss keeps last good counts.
-        return publish_posts(tpl, posts, counts())
+        return publish_posts(tpl, posts, counts() or counts_from_status(posts))
     remember_posts(posts)
-    return publish_posts(tpl, posts, counts())
+    return publish_posts(tpl, posts, counts_from_posts(posts) or counts())
 
 def _copy_into_site(src, dest):
     if not os.path.isfile(src):
@@ -669,8 +865,14 @@ def publish_site_files():
         "apple-touch-icon.png",
         "share.png",
         "404.html",
+        "favicon.svg",
+        "robots.txt",
+        "sitemap.xml",
     ):
         _copy_into_site(name, os.path.join("site", name))
+    if os.path.isdir("fonts"):
+        for name in sorted(os.listdir("fonts")):
+            _copy_into_site(os.path.join("fonts", name), os.path.join("site", "fonts", name))
 
 
 if __name__ == "__main__":

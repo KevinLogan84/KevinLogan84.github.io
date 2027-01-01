@@ -6,38 +6,47 @@
 <title>Page not found · Kevin Logan</title>
 <meta name="description" content="That page is not on kevinrlogan.com.">
 <meta name="robots" content="noindex">
-<link rel="icon" href="/favicon.ico" sizes="any">
-<link rel="icon" href="/favicon.png" type="image/png">
+<meta name="theme-color" content="#f3efe6">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
-  :root{--bg:#06070b;--text:#f1f5fb;--muted:#9aa7b8;--a:#4aa8ff;--b:#8a5cff;--c:#ff5fa2}
-  *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;background:var(--bg);overflow-x:hidden;display:flex;justify-content:center;padding:54px 18px 40px}
-  .glow{position:fixed;inset:0;z-index:-1;overflow:hidden}
-  .glow i{position:absolute;width:520px;height:520px;border-radius:50%;filter:blur(110px);opacity:.45}
-  .glow i:nth-child(1){background:var(--a);top:-160px;left:-120px}
-  .glow i:nth-child(2){background:var(--b);top:30%;right:-200px}
-  .glow i:nth-child(3){background:var(--c);bottom:-220px;left:20%;opacity:.3}
-  main{width:100%;max-width:500px;min-width:0;text-align:center}
-  .ring{width:136px;height:136px;margin:0 auto 20px;border-radius:50%;padding:4px;background:conic-gradient(from 0deg,var(--a),var(--b),var(--c),var(--a));box-shadow:0 0 40px rgba(138,92,255,.45)}
-  .ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;border:4px solid var(--bg)}
-  h1{margin:0;font-size:34px;letter-spacing:-.5px;background:linear-gradient(90deg,#fff,#b9d9ff,#d3c2ff);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .handle{color:var(--muted);margin:6px 0 16px;font-size:15px}
-  p{line-height:1.55;margin:0 auto 22px;max-width:390px;font-size:16px;color:#dfe7f2;overflow-wrap:anywhere}
-  a.home{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:#fff;font-weight:650;padding:12px 20px;border-radius:999px;background:linear-gradient(135deg,var(--a),var(--b))}
-  footer{margin-top:36px;color:var(--muted);font-size:12px}
-  @media (max-width:360px){body{padding:40px 12px 32px}h1{font-size:28px}}
+@font-face{font-family:"Bricolage";src:url(/fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Instrument";src:url(/fonts/instrument-serif-italic.woff2) format("woff2");font-style:italic;font-weight:400;font-display:swap}
+@font-face{font-family:"DM Mono";src:url(/fonts/dm-mono.woff2) format("woff2");font-weight:500;font-display:swap}
+:root{--paper:#f3efe6;--ink:#14151a;--muted:#5f5c55;--blue:#2338e6;--orange:#ff6b1f;--sun:#ffd23f;--mono:"DM Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;padding:clamp(10px,2.4vw,28px);background:var(--paper);color:var(--ink);font:400 17px/1.5 "Bricolage",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+main{position:relative;overflow:hidden;isolation:isolate;flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:32px;width:100%;max-width:1280px;margin:0 auto;padding:clamp(20px,5vw,64px);border-radius:28px;background:var(--blue);color:#fff;container-type:inline-size}
+.orbit{position:absolute;z-index:-1;right:-200px;top:-220px;width:720px;height:720px;opacity:.2;pointer-events:none}
+.who{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font:500 14px/1.4 var(--mono)}
+.who img{width:64px;height:64px;border-radius:50%;object-fit:cover;margin:6px;box-shadow:0 0 0 4px var(--blue),0 0 0 6.5px var(--orange)}
+.code{font-weight:800;font-size:clamp(72px,44cqi,340px);line-height:.8;letter-spacing:-.06em;margin:0 0 0 -.04em;animation:rise .9s cubic-bezier(.2,.8,.2,1) both}
+.code span{color:var(--orange)}
+@keyframes rise{from{opacity:0;transform:translateY(40px)}}
+.row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:24px}
+h1{margin:0;font-size:clamp(32px,5vw,64px);line-height:1;letter-spacing:-.04em;font-weight:800}
+h1 em{font:italic 400 1.15em/1 "Instrument",Georgia,serif;letter-spacing:-.01em;color:var(--sun)}
+p{margin:12px 0 0;font-size:clamp(17px,1.6vw,21px);color:#dfe3ff}
+a.home{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;max-width:100%;padding:12px 28px;border-radius:99px;background:var(--orange);color:var(--ink);font-weight:700;font-size:18px;line-height:1.2;text-align:center;text-decoration:none;transition:background .2s,transform .25s}
+a.home:hover{background:#fff;transform:translateY(-2px)}
+a:focus-visible{outline:3px solid #fff;outline-offset:4px}
+footer{width:100%;max-width:1280px;margin:0 auto;padding:18px 6px 0;color:var(--muted);font:500 13px/1.4 var(--mono)}
+@media (max-width:300px){main{padding:16px 14px;border-radius:16px}a.home{padding:10px 14px;font-size:15px;border-radius:18px}h1{font-size:26px}.code{font-size:40cqi}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}a.home:hover{transform:none}}
 </style>
 </head>
 <body>
-<div class="glow"><i></i><i></i><i></i></div>
 <main>
-  <div class="ring"><img src="/avatar.jpg" alt="Kevin Logan"></div>
-  <h1>Page not found</h1>
-  <div class="handle">@Kevin_Logan &middot; kevinrlogan.com</div>
-  <p>That address is not a page on this site.</p>
-  <a class="home" href="/">Back to Kevin Logan</a>
-  <footer>&copy; Kevin Logan</footer>
+  <svg class="orbit" viewBox="0 0 600 600" fill="none" stroke="#fff" aria-hidden="true"><circle cx="300" cy="300" r="120"/><circle cx="300" cy="300" r="200" stroke-dasharray="4 10"/><circle cx="300" cy="300" r="280"/><circle cx="150" cy="432" r="12" fill="#fff"/></svg>
+  <div class="who"><img src="/avatar.jpg" alt="Kevin Logan" width="400" height="400"><span>@Kevin_Logan &middot; kevinrlogan.com</span></div>
+  <div class="code" aria-hidden="true">4<span>0</span>4</div>
+  <div class="row">
+    <div><h1>Page not <em>found</em></h1><p>That address is not a page on this site.</p></div>
+    <a class="home" href="/"><span aria-hidden="true">&larr;</span>Back to Kevin Logan</a>
+  </div>
 </main>
+<footer>&copy; Kevin Logan</footer>
 </body>
 </html>

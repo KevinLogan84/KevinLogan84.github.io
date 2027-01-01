@@ -60,6 +60,8 @@ jobs:
           cp meme.jpg site/ 2>/dev/null || true
           cp meme.mp4 site/ 2>/dev/null || true
           cp favicon.ico favicon.png apple-touch-icon.png share.png 404.html site/
+          cp favicon.svg robots.txt sitemap.xml site/
+          cp -r fonts site/
       - name: Pack last good page
         if: github.event_name != 'pull_request'
         run: |
