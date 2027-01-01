@@ -387,7 +387,7 @@ footer a:hover{color:var(--blue)}
    </div>
    <div class="feed" id="latest">
     <section class="card latest up" style="--d:.12s" aria-labelledby="h-post">
-      <div class="lh"><h2 id="h-post"><span class="live" aria-hidden="true"></span>Latest post</h2><span class="when"><time class="ago" datetime="2027-01-01T18:10:42Z">32m ago</time></span></div>
+      <div class="lh"><h2 id="h-post"><span class="live" aria-hidden="true"></span>Latest post</h2><span class="when"><time class="ago" datetime="2027-01-01T18:10:42Z">1h ago</time></span></div>
       <a class="post mid" href="https://x.com/Kevin_Logan/status/2139061771591622659"><p id="post-text">Grok 5 - The winning Model of 2027<span class="gap"> </span>Explained by Grok 5 - Using Grok Bot<span class="gap"> </span>Same Prompt as given to Grok Build on this video: 
 <span class="u">x.com/Kevin_Logan/status/213905762747…</span></p><span class="meta"><span class="stats-inline"><span>3 likes</span><span>2 replies</span></span><span class="go">View on X <svg class="ic" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></span></span></a>
       <button class="more" type="button" aria-controls="post-text" aria-expanded="false" hidden>Show full post</button>
@@ -455,25 +455,32 @@ footer a:hover{color:var(--blue)}
   var reduced=function(){return mq.matches};
   var onChange=function(f){if(mq.addEventListener)mq.addEventListener("change",f)};
 
-  document.querySelectorAll("video").forEach(function(v){
+  var each=function(list,f){Array.prototype.forEach.call(list,f)};
+  var players=[],timer;
+
+  var setupVideo=function(v){
     var btn=v.closest(".meme").querySelector(".toggle"),wanted=!reduced();
     v.muted=true;v.defaultMuted=true;
     var show=function(){btn.classList.toggle("paused",v.paused);btn.setAttribute("aria-label",v.paused?"Play animation":"Pause animation")};
-    var play=function(){if(!wanted||document.hidden)return;v.preload="auto";var r=v.play();if(r&&r.catch)r.catch(show)};
+    var play=function(){if(!wanted||document.hidden||!v.isConnected)return;v.preload="auto";var r=v.play();if(r&&r.catch)r.catch(show)};
     btn.hidden=false;
     btn.addEventListener("click",function(){wanted=v.paused;if(wanted)play();else v.pause()});
     v.addEventListener("play",show);v.addEventListener("pause",show);
-    document.addEventListener("visibilitychange",play);
     ["touchstart","click","scroll"].forEach(function(e){window.addEventListener(e,function(ev){if(!btn.contains(ev.target))play()},{once:true,passive:true})});
-    onChange(function(){wanted=!reduced();if(wanted)play();else v.pause()});
+    players.push({play:play,motion:function(){wanted=!reduced();if(wanted)play();else v.pause()}});
     show();play();
-  });
+  };
+  document.addEventListener("visibilitychange",function(){players.forEach(function(p){p.play()})});
+  onChange(function(){players.forEach(function(p){p.motion()})});
 
-  var stamp=document.querySelector("time.ago");
-  if(stamp){
-    var iso=stamp.getAttribute("datetime");
-    var then=iso?Date.parse(iso):NaN;
-    if(!isNaN(then)){
+  var postedAt=function(root){
+    var stamp=root.querySelector("time.ago"),iso=stamp&&stamp.getAttribute("datetime");
+    return iso?Date.parse(iso):NaN;
+  };
+  var setupPost=function(){
+    clearInterval(timer);
+    var stamp=document.querySelector("time.ago"),then=postedAt(document);
+    if(stamp&&!isNaN(then)){
       var live=document.querySelector(".live");
       stamp.title=new Date(then).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"});
       var tick=function(){
@@ -481,21 +488,68 @@ footer a:hover{color:var(--blue)}
         stamp.textContent=s<3600?Math.max(1,Math.floor(s/60))+"m ago":s<86400?Math.floor(s/3600)+"h ago":Math.floor(s/86400)+"d ago";
         if(live)live.classList.toggle("old",s>=86400);
       };
-      tick();setInterval(tick,30000);
+      tick();timer=setInterval(tick,30000);
     }
-  }
+    var post=document.querySelector(".post.long"),more=document.querySelector(".more");
+    if(post&&more){
+      var text=post.querySelector("p");
+      post.classList.add("clamped");
+      if(text.scrollHeight>text.clientHeight+40){
+        more.hidden=false;
+        more.addEventListener("click",function(){
+          var open=post.classList.toggle("clamped")===false;
+          more.setAttribute("aria-expanded",open);more.textContent=open?"Show less":"Show full post";
+        });
+      }else post.classList.remove("clamped");
+    }
+  };
+  each(document.querySelectorAll("video"),setupVideo);
+  setupPost();
 
-  var post=document.querySelector(".post.long"),more=document.querySelector(".more");
-  if(post&&more){
-    var text=post.querySelector("p");
-    post.classList.add("clamped");
-    if(text.scrollHeight>text.clientHeight+40){
-      more.hidden=false;
-      more.addEventListener("click",function(){
-        var open=post.classList.toggle("clamped")===false;
-        more.setAttribute("aria-expanded",open);more.textContent=open?"Show less":"Show full post";
+  // An open tab picks up the next rebuild from this same site. Any failure
+  // leaves the current post in place.
+  var EVERY=5*60000,checked=Date.now(),busy=false;
+  var hrefOf=function(root,sel){var a=root.querySelector(sel);return a?a.getAttribute("href"):""};
+  var apply=function(next){
+    var card=document.querySelector(".card.latest"),fresh=next.querySelector(".card.latest");
+    if(!card||!fresh||!fresh.querySelector(".post #post-text"))return;
+    var was=postedAt(card),now=postedAt(fresh);
+    if(isNaN(now)||now<was)return;
+    // Never pull content out from under keyboard focus; the next check retries.
+    if(card.parentNode.contains(document.activeElement))return;
+    var stats=document.querySelectorAll(".stats dd"),newStats=next.querySelectorAll(".stats dd");
+    if(stats.length===newStats.length)each(stats,function(dd,i){dd.textContent=newStats[i].textContent});
+    if(hrefOf(card,".post")===hrefOf(fresh,".post")){
+      var meta=card.querySelector(".meta"),newMeta=fresh.querySelector(".meta");
+      if(meta&&newMeta&&meta.innerHTML!==newMeta.innerHTML)meta.innerHTML=newMeta.innerHTML;
+    }else{
+      card.innerHTML=fresh.innerHTML;setupPost();
+    }
+    var meme=document.querySelector(".card.meme"),newMeme=next.querySelector(".card.meme");
+    var link=hrefOf(next,".meme .box");
+    if(newMeme&&link&&link!==hrefOf(document,".meme .box")){
+      // Media keeps fixed file names, so ask for the copy that matches this post.
+      var tag="?v="+encodeURIComponent(link.split("/").pop());
+      each(newMeme.querySelectorAll("img,video"),function(el){
+        ["src","poster"].forEach(function(k){var u=el.getAttribute(k);if(u)el.setAttribute(k,u+tag)});
       });
-    }else post.classList.remove("clamped");
+      var node=document.importNode(newMeme,true);
+      if(meme)meme.replaceWith(node);else card.parentNode.appendChild(node);
+      players=[];each(node.querySelectorAll("video"),setupVideo);
+    }
+  };
+  var refresh=function(){
+    if(busy||document.hidden||Date.now()-checked<EVERY)return;
+    busy=true;checked=Date.now();
+    fetch(location.pathname,{cache:"no-cache",credentials:"omit"}).then(function(r){
+      if(!r.ok)throw new Error(r.status);
+      return r.text();
+    }).then(function(t){apply(new DOMParser().parseFromString(t,"text/html"))})
+      .catch(function(){}).then(function(){busy=false});
+  };
+  if(window.fetch&&window.DOMParser&&/^https?:$/.test(location.protocol)){
+    setInterval(refresh,30000);
+    document.addEventListener("visibilitychange",refresh);
   }
 
   var copy=document.getElementById("copy");
