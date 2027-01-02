@@ -125,7 +125,7 @@ def prepare_tree(root: Path, tmp: Path):
     shutil.copy(root / "build.py", tmp / "build.py")
     shutil.copy(root / "template.html", tmp / "template.html")
     shutil.copytree(root / "snapshot", tmp / "snapshot")
-    for name in ("latest-bot.json", "bot.png", "meme.jpg", "meme.mp4", "avatar.jpg"):
+    for name in ("latest-bot.json", "script-this-routine.png", "meme.jpg", "meme.mp4", "avatar.jpg"):
         src = root / name
         if src.is_file():
             shutil.copy(src, tmp / name)

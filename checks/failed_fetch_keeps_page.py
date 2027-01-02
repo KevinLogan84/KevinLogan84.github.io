@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-WATCHED = ("index.html", "snapshot/post.json", "meme.jpg", "bot.png", "template.html")
+WATCHED = ("index.html", "snapshot/post.json", "meme.jpg", "script-this-routine.png", "template.html")
 
 
 def digest(path: Path):
@@ -41,7 +41,7 @@ def main():
         shutil.copy(root / "build.py", tmp / "build.py")
         shutil.copy(root / "template.html", tmp / "template.html")
         shutil.copytree(root / "snapshot", tmp / "snapshot")
-        for name in ("latest-bot.json", "bot.png", "meme.jpg", "meme.mp4", "avatar.jpg"):
+        for name in ("latest-bot.json", "script-this-routine.png", "meme.jpg", "meme.mp4", "avatar.jpg"):
             src = root / name
             if src.is_file():
                 shutil.copy(src, tmp / name)

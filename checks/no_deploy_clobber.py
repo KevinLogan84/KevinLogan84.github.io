@@ -52,7 +52,7 @@ def fresh_build_was_overwritten(root: Path):
         snapshot = root / "snapshot"
         if snapshot.is_dir():
             shutil.copytree(snapshot, tmp / "snapshot")
-        for name in ("latest-bot.json", "bot.png", "meme.jpg", "meme.mp4", "avatar.jpg"):
+        for name in ("latest-bot.json", "script-this-routine.png", "meme.jpg", "meme.mp4", "avatar.jpg"):
             src = root / name
             if src.is_file():
                 shutil.copy(src, tmp / name)

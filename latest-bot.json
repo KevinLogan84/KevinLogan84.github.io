@@ -1,6 +1,7 @@
 {
-  "url": "https://x.ai/bot/0zdwc6Tybp9Y87KQEny3W",
-  "name": "Junk Mail Stopper",
-  "description": "Snap a photo of any junk mail that comes to your mailbox and it files that sender's free removal, then logs every request.",
-  "image": "bot.png"
+  "url": "https://x.ai/bot/opM4RljMN_9IfQAIdybZv",
+  "name": "Script This Routine",
+  "description": "Cut the tokens your Grok Bots spend without making them worse. Audits your routines, personas, skills, and habits in batches of five, turns mechanical polling checks into small tested scripts or event triggers, and proposes exact before-and-after edits for you to pick.",
+  "sentences": 2,
+  "image": "script-this-routine.png"
 }
