@@ -12,11 +12,13 @@ from pathlib import Path
 FIX = (
     "Fix: point X Follow Overlay at https://github.com/KevinLogan84/XFollowOverlay "
     "(X-Follow-Overlay 404s). Point Brassy Monkey at https://brassymonkey.com "
-    "(https://kevinrlogan.com/brassy-monkey/ 404s)."
+    "(https://kevinrlogan.com/brassy-monkey/ 404s). Point Script This Routine at "
+    "https://x.ai/bot/opM4RljMN_9IfQAIdybZv (its first share link 404s)."
 )
 RETIRED = (
     (re.compile(r"x-follow-overlay", re.I), "X-Follow-Overlay"),
     (re.compile(r"brassy-monkey", re.I), "brassy-monkey"),
+    (re.compile(r"9E8iw2zlg2fTWzUT6RUsP"), "Script This Routine"),
 )
 # The old path may host a redirect stub. Flag only links back to that path,
 # not the stub file or build.py copying it into the Pages artifact.

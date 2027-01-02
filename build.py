@@ -369,13 +369,33 @@ def meme_html(meme):
             f'<figure><div class="stage"><a class="box" href="{url}" aria-label="{label} (view on X)">{el}</a></div>{cap_html}</figure>{toggle}</section>')
 
 LATEST_BOT = "latest-bot.json"
+# Its own file name, so a cached preview of an earlier bot never shows here.
+BOT_IMAGE = "script-this-routine.png"
 
 def _meta(page, prop):
     m = re.search(r'<meta (?:property|name)="%s" content="([^"]*)"' % re.escape(prop), page)
     return html.unescape(m.group(1)).strip() if m else ""
 
+def bot_blurb(page, desc, bot):
+    """The opening sentences of the bot's description: one, or "sentences" from latest-bot.json."""
+    count = max(1, int(bot.get("sentences") or 1))
+    if count > 1:
+        # og:description is cut short. The page carries the whole text in a title attribute.
+        stem = re.sub(r"(\.\.\.|…)$", "", desc).strip()
+        whole = [html.unescape(t).strip() for t in re.findall(r'<p title="([^"]*)"', page)]
+        whole = next((t for t in whole if stem and t.startswith(stem)), None)
+        if whole:
+            desc = whole
+        elif stem != desc:
+            kept = bot.get("description") or ""
+            if stem and kept.startswith(stem):
+                return kept
+            count = 1
+    blurb = " ".join(re.split(r"(?<=[.!?])\s+", desc, maxsplit=count)[:count]).rstrip(".,")
+    return blurb if blurb.endswith((".", "!", "?")) else blurb + "."
+
 def latest_bot():
-    """Kevin's newest marketplace bot. latest-bot.json holds the link (edit it when a new bot ships);
+    """Kevin's featured marketplace bot. latest-bot.json holds the link (edit it to feature another bot);
     the name, blurb and preview image are refreshed from the live marketplace page when it is reachable."""
     try:
         with open(LATEST_BOT, encoding="utf-8") as f:
@@ -392,16 +412,13 @@ def latest_bot():
         title = re.sub(r"\s+by\s+[^\n]+$", "", _meta(page, "og:title"))
         desc = _meta(page, "og:description")
         if desc:
-            first = re.split(r"(?<=[.!?])\s", desc, maxsplit=1)[0].rstrip(".,")
-            if not first.endswith((".", "!", "?")):
-                first += "."
-            bot["description"] = first
+            bot["description"] = bot_blurb(page, desc, bot)
         if title:
             bot["name"] = title
         img = _meta(page, "og:image")
-        if img and save(img, "bot.png.tmp"):
-            os.replace("bot.png.tmp", "bot.png")
-            bot["image"] = "bot.png"
+        if img and save(img, BOT_IMAGE + ".tmp"):
+            os.replace(BOT_IMAGE + ".tmp", BOT_IMAGE)
+            bot["image"] = BOT_IMAGE
     except Exception as e:
         print("bot page refresh failed, using latest-bot.json:", e)
     return bot
@@ -414,7 +431,7 @@ def bot_html(bot):
     img_html = (f'<img src="{html.escape(img)}" alt="" loading="lazy" decoding="async" width="1200" height="630">'
                 if img and os.path.exists(img) else "")
     desc = html.escape(bot.get("description") or "")
-    return (f'<article class="card bot"><a class="botcard" href="{url}"><span class="lh">Latest Grok Bot</span>{img_html}'
+    return (f'<article class="card bot"><a class="botcard" href="{url}"><span class="lh">Featured Grok Bot</span>{img_html}'
             f'<span class="bb"><span class="bn" role="heading" aria-level="3">{html.escape(bot["name"])}</span>'
             + (f'<span class="bd">{desc}</span>' if desc else "")
             + f'<span class="try">Try it {ARROW}</span></span></a></article>')
@@ -1024,6 +1041,7 @@ def publish_site_files():
         "robots.txt",
         "sitemap.xml",
         "gork-v-preview.webp",
+        BOT_IMAGE,
     ):
         _copy_into_site(name, os.path.join("site", name))
     if os.path.isdir("fonts"):

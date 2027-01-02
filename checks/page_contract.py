@@ -25,9 +25,14 @@ LINKS = (
     "https://github.com/KevinLogan84/XFollowOverlay#readme",
     "mailto:kevinlogan@mail.grokbot.com",
     "/gork-v/",
+    "https://x.ai/bot/opM4RljMN_9IfQAIdybZv",
+    "https://x.ai/bot/0zdwc6Tybp9Y87KQEny3W",
 )
+MAIN_BOT = ("https://x.ai/bot/opM4RljMN_9IfQAIdybZv", "Script This Routine")
+SMALL_BOT = ("https://x.ai/bot/0zdwc6Tybp9Y87KQEny3W", "Junk Mail Stopper")
+BOT_IMAGE = "script-this-routine.png"
 ASSETS = ("favicon.ico", "favicon.png", "favicon.svg", "apple-touch-icon.png", "share.png",
-          "404.html", "robots.txt", "sitemap.xml", "gork-v-preview.webp", "avatar.jpg")
+          "404.html", "robots.txt", "sitemap.xml", "gork-v-preview.webp", BOT_IMAGE, "avatar.jpg")
 MEME_LABEL = "LATEST PHOTO / MEME"
 
 
@@ -103,6 +108,16 @@ def check_page(root, name, text, problems):
             problems.append(f"{name}: missing font {ref}")
 
 
+def check_bots(text, problems):
+    apps = text.partition('id="apps"')[2].partition("</section>")[0]
+    for cls, (url, name) in (("botcard", MAIN_BOT), ("card ext", SMALL_BOT)):
+        card = re.search(rf'<a class="{cls}" href="{re.escape(url)}">(.*?)</a>', apps)
+        if not card or f">{name}<" not in card.group(1):
+            problems.append(f"index.html: the apps section needs {name} in an a.{cls.split()[-1]} card")
+        elif cls == "botcard" and f'src="{BOT_IMAGE}"' not in card.group(1):
+            problems.append(f"index.html: the {name} card is missing {BOT_IMAGE}")
+
+
 def norm(text):
     return re.sub(r'(<time class="ago"[^>]*>)[^<]*', r"\1", text)
 
@@ -114,6 +129,7 @@ def main():
     index = (root / "index.html").read_text(encoding="utf-8")
     workflow = (root / ".github/workflows/pages.yml").read_text(encoding="utf-8")
     check_page(root, "index.html", index, problems)
+    check_bots(index, problems)
     if not (root / "gork-v" / "index.html").is_file():
         problems.append("gork-v/index.html is missing, so the Gork V card links nowhere")
     if "https://kevinrlogan.com/gork-v/" not in (root / "sitemap.xml").read_text(encoding="utf-8"):
@@ -170,6 +186,17 @@ def run_cases(b, tpl, index, problems):
         b.urllib.request.urlopen = opener
 
     b._BOT = json.load(open("latest-bot.json", encoding="utf-8"))
+    expect(b.BOT_IMAGE == BOT_IMAGE == b._BOT.get("image"), f"build.py and latest-bot.json must use {BOT_IMAGE}")
+    blurb = b._BOT["description"]
+    cut = blurb[:150] + "..."
+    head = (f'<meta property="og:title" content="{MAIN_BOT[1]} by Kevin"/>'
+            f'<meta property="og:description" content="{cut}"/>')
+    for body in (f'<p title="{blurb}" class="x">{blurb}</p>', ""):
+        route({MAIN_BOT[0]: (head + body).encode()})
+        expect(b.latest_bot() == b._BOT, "a live refresh must keep the committed bot card")
+    route({MAIN_BOT[0]: b'<meta property="og:description" content="New one. New two. New three."/>'})
+    expect(b.latest_bot()["description"] == "New one. New two.", "bot blurb must follow latest-bot.json sentences")
+    expect(b.bot_blurb("", "One. Two.", {}) == "One.", "bot blurb defaults to one sentence")
     snap = b.load_snapshot()
     b.render(tpl, snap)
     expect(norm(open("index.html", encoding="utf-8").read()) == norm(index),
