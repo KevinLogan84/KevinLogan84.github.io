@@ -24,9 +24,10 @@ LINKS = (
     "https://github.com/KevinLogan84/Window-Minder",
     "https://github.com/KevinLogan84/XFollowOverlay#readme",
     "mailto:kevinlogan@mail.grokbot.com",
+    "/gork-v/",
 )
 ASSETS = ("favicon.ico", "favicon.png", "favicon.svg", "apple-touch-icon.png", "share.png",
-          "404.html", "robots.txt", "sitemap.xml", "avatar.jpg")
+          "404.html", "robots.txt", "sitemap.xml", "gork-v-preview.webp", "avatar.jpg")
 MEME_LABEL = "LATEST PHOTO / MEME"
 
 
@@ -113,6 +114,10 @@ def main():
     index = (root / "index.html").read_text(encoding="utf-8")
     workflow = (root / ".github/workflows/pages.yml").read_text(encoding="utf-8")
     check_page(root, "index.html", index, problems)
+    if not (root / "gork-v" / "index.html").is_file():
+        problems.append("gork-v/index.html is missing, so the Gork V card links nowhere")
+    if "https://kevinrlogan.com/gork-v/" not in (root / "sitemap.xml").read_text(encoding="utf-8"):
+        problems.append("sitemap.xml does not list /gork-v/")
     for asset in ASSETS:
         if not (root / asset).is_file():
             problems.append(f"missing {asset}")
@@ -129,7 +134,7 @@ def main():
     cwd, sleep = os.getcwd(), time.sleep
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
-        shutil.copytree(root, tmp, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "site", ".linkpage-cache", "timeline.json"))
+        shutil.copytree(root, tmp, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "site", ".linkpage-cache", "timeline.json", "gork-v"))
         b = load_build(tmp / "build.py")
         real_open = b.urllib.request.urlopen
         time.sleep = lambda _s: None
@@ -171,6 +176,10 @@ def run_cases(b, tpl, index, problems):
            "committed index.html is out of date; rebuild it from template.html and snapshot/post.json")
 
     b.publish_site_files()
+    os.makedirs("gork-v", exist_ok=True)
+    open("gork-v/index.html", "w").close()
+    b.publish_games()
+    expect(os.path.isfile("site/gork-v/index.html"), "build.py does not copy gork-v/ into site/")
     for asset in ASSETS[:-1] + tuple("fonts/" + f for f in os.listdir("fonts")):
         expect(os.path.isfile("site/" + asset), f"build.py does not copy {asset} into site/")
 
