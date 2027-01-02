@@ -1054,6 +1054,8 @@ def publish_games():
     import shutil
     if os.path.isdir("gork-v"):
         shutil.copytree("gork-v", os.path.join("site", "gork-v"), dirs_exist_ok=True)
+    if os.path.isdir("dustfall"):
+        shutil.copytree("dustfall", os.path.join("site", "dustfall"), dirs_exist_ok=True)
 
 
 if __name__ == "__main__":
