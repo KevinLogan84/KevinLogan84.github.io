@@ -173,6 +173,30 @@ h1 .stop{color:var(--orange)}
 .toggle .i-play,.toggle.paused .i-pause{display:none}
 .toggle.paused .i-play{display:block}
 
+/* Game */
+.top nav a.navgame{gap:7px}
+.top nav a.navgame .ic{width:13px;height:13px;fill:var(--orange);stroke:none}
+.game{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--gap) clamp(20px,2.6vw,36px);align-items:center;padding:clamp(12px,1.4vw,18px);background:radial-gradient(90% 120% at 0 100%,#4a1a0c 0,transparent 60%),var(--ink);color:#fff}
+.gtext{display:flex;flex-direction:column;align-items:flex-start;gap:18px;padding:clamp(8px,1.6vw,22px);min-width:0}
+.game .tag{background:var(--sun);color:var(--ink);padding:6px 12px;border-radius:99px}
+.game h3{font-size:clamp(48px,6.4vw,92px);line-height:.9;letter-spacing:-.05em;font-weight:800}
+.game h3 span{color:var(--orange)}
+.gsub{display:block;margin-top:10px;font:italic 400 clamp(24px,2.5vw,34px)/1.1 var(--serif);color:var(--sun)}
+.gdesc{font-size:clamp(17px,1.5vw,20px);line-height:1.4;color:#e4e3ea;max-width:26em;text-wrap:pretty}
+.gfacts{display:flex;flex-wrap:wrap;gap:8px}
+.gfacts li{padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.1);font:500 13px/1.3 var(--mono);color:#f1f0f4}
+.gshot{display:block;border-radius:calc(var(--r) - 10px);overflow:hidden;background:#0a0807;box-shadow:0 0 0 1px rgba(255,255,255,.14)}
+.gshot img{display:block;width:100%;height:auto;aspect-ratio:1440/760;object-fit:cover;transition:transform .8s var(--ease)}
+.game:hover .gshot img{transform:scale(1.035)}
+.btn.play{background:var(--orange);color:var(--ink);margin-top:4px;transition:background .2s}
+.btn.play .ic{width:16px;height:16px;fill:currentColor;stroke:none}
+.btn.play::after{content:"";position:absolute;inset:0;z-index:1;border-radius:var(--r)}
+.btn.play:hover,.btn.play:active{transform:none}
+.btn.play:hover .ic{transform:scale(1.15)}
+.game:hover .btn.play{background:#fff}
+.btn.play:focus-visible{outline:none;box-shadow:none}
+.game:has(.btn.play:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
+
 /* Apps */
 .apps{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:var(--gap)}
 .apps:not(:has(.bot)){grid-template-columns:minmax(0,1fr)}
@@ -267,6 +291,8 @@ footer a:hover{color:var(--blue)}
   .board,.apps,.out{grid-template-columns:minmax(0,1fr)}
   .feed{order:1}
   h1{font-size:clamp(44px,24cqi,150px)}
+  .game{grid-template-columns:minmax(0,1fr)}
+  .gshot{order:-1}
   .out{gap:28px}
   .links{margin-right:0}
   .screen{min-height:150px;flex:none}
@@ -276,7 +302,12 @@ footer a:hover{color:var(--blue)}
   body{font-size:16px}
   .top{padding:8px 0}
   .top nav li.hide-s{display:none}
-  .top nav a{padding:0 12px}
+  .top nav a{padding:0 10px}
+  .top nav ul{gap:0}
+  .gtext{gap:14px;padding:4px 6px 8px}
+  .btn.play{width:100%}
+  .gfacts{gap:6px}
+  .gfacts li{padding:6px 9px;font-size:12px}
   .top nav a.pill{margin-left:0;padding:0 16px}
   .intro{gap:22px}
   .head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px 20px;align-items:center}
@@ -303,7 +334,7 @@ footer a:hover{color:var(--blue)}
   .tile{width:50px;height:50px}
   .contact .btn{flex:1 1 auto;padding-inline:16px}
 }
-@media (max-width:380px){
+@media (max-width:480px){
   .mark span{display:none}
   .top{gap:8px}
 }
@@ -321,6 +352,8 @@ footer a:hover{color:var(--blue)}
   .post.mid p,.link .t,.bn{font-size:20px}
   .screen{min-height:120px}
   .stamp{display:none}
+  .game h3{font-size:36px}
+  .gsub{font-size:21px}
   .head{grid-template-columns:minmax(0,1fr)}
   .where{grid-column:1;grid-row:2}
   .portrait{justify-self:start}
@@ -330,7 +363,7 @@ footer a:hover{color:var(--blue)}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important;transition:none!important}
-  .intro:hover .stamp .ic,.btn:hover,.btn:active,.botcard:hover img,.mark:hover svg,.feature:has(h3 a:hover) .btn.dark{transform:none}
+  .game:hover .gshot img,.intro:hover .stamp .ic,.btn:hover,.btn:active,.botcard:hover img,.mark:hover svg,.feature:has(h3 a:hover) .btn.dark{transform:none}
   
 }
 @media (forced-colors:active){.card,.intro,.stats,.btn,.go,.try{border:1px solid CanvasText}}
@@ -357,6 +390,7 @@ footer a:hover{color:var(--blue)}
   <a class="mark" href="#top" aria-label="kevinrlogan.com, back to top"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#2338e6"/><path d="M15 16v32M31 16 16 33l16 15" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 16v32h11" fill="none" stroke="#ff6b1f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>kevinrlogan.com</b></span></a>
   <nav aria-label="Sections"><ul>
     <li class="hide-s"><a href="#latest">Latest</a></li>
+    <li><a class="navgame" href="#game"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Gork V</a></li>
     <li><a href="#apps">Apps</a></li>
     <li class="hide-s"><a href="#elsewhere">Elsewhere</a></li>
     <li><a class="pill" href="#contact">Contact</a></li>
@@ -397,6 +431,20 @@ footer a:hover{color:var(--blue)}
       <li class="label" aria-hidden="true">Into</li><li>Grok Bot</li><li>Rocketry &amp; launches</li><li>Apple gear</li><li>Starlink &amp; connectivity</li><li>Outdoors</li>
     </ul>
   </div>
+
+  <section class="section" id="game" aria-labelledby="h-game">
+    <div class="shead"><h2 id="h-game">Play my <em>game</em></h2></div>
+    <article class="card game">
+      <div class="gtext">
+        <span class="lh"><span class="tag">Free browser game</span></span>
+        <div><h3>Gork <span>V</span></h3><span class="gsub">War of the Five Seals</span></div>
+        <p class="gdesc">A free fantasy tower defense game. Unite two rival factions across a 20-level campaign.</p>
+        <ul class="gfacts"><li>5 chapters</li><li>8 towers</li><li>4 heroes</li></ul>
+        <a class="btn play" href="/gork-v/"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Play Gork V</a>
+      </div>
+      <div class="gshot"><img src="gork-v-preview.webp" alt="Gork V title screen: the game logo beside an armored orc warlord in front of a burning citadel" width="1440" height="760" loading="lazy" decoding="async"></div>
+    </article>
+  </section>
 
   <section class="section" id="apps" aria-labelledby="h-apps">
     <div class="shead"><h2 id="h-apps">Apps &amp; <em>bots</em></h2></div>

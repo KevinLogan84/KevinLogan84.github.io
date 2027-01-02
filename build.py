@@ -1023,6 +1023,7 @@ def publish_site_files():
         "favicon.svg",
         "robots.txt",
         "sitemap.xml",
+        "gork-v-preview.webp",
     ):
         _copy_into_site(name, os.path.join("site", name))
     if os.path.isdir("fonts"):
